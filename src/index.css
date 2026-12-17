@@ -51,7 +51,7 @@ input, select, textarea { color-scheme: light; }
 .btn-ink { background: var(--color-ink); color: #fff; }
 .input { background: #fff; border: 3px solid var(--color-ink); border-radius: 12px; padding: .6rem .8rem; outline: none; font-weight: 500; }
 .input:focus { box-shadow: 4px 4px 0 var(--color-hot); }
-.chip { display: inline-flex; align-items: center; gap: .4rem; line-height: 1.55; background: #fff; border: 3px solid var(--color-ink); border-radius: 999px; padding: .2rem .8rem; font-weight: 700; box-shadow: 3px 3px 0 var(--color-ink); }
+.chip { display: inline-flex; align-items: center; gap: .4rem; line-height: 1.75; background: #fff; border: 3px solid var(--color-ink); border-radius: 999px; padding: .2rem .8rem; font-weight: 700; box-shadow: 3px 3px 0 var(--color-ink); }
 .tag { display: inline-block; line-height: 1.5; background: var(--color-ink); color: #fff; font-weight: 800; padding: .15rem .6rem; border-radius: 8px; transform: rotate(-2deg); }
 
 }

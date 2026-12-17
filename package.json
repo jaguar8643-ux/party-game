@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/kanit": "^5.3.1",
     "@supabase/supabase-js": "^2.120.1",
     "canvas-confetti": "^1.9.3",
     "lucide-react": "^1.94.0",
