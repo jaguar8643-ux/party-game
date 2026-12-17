@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+/* =========================================================
+   PARTY GAME — สไตล์สติกเกอร์: สีจัด ขอบดำหนา เงาแข็ง เอียง ๆ
+   ========================================================= */
+@theme {
+  --font-sans: "Kanit", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #111111;
+  --color-cream: #fff6e0;
+  --color-sun: #ffd23f;
+  --color-hot: #ff4d4d;
+  --color-sky: #3d7bff;
+  --color-lime: #2bd67b;
+  --color-bubble: #ff7ac6;
+  --color-aqua: #4de1ff;
+  --color-grape: #8a5cff;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; color: var(--color-ink); background: var(--color-sun); -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+input, select, textarea { color-scheme: light; }
+
+/* ---------- พื้นหลัง ---------- */
+.bg-dots { background-image: radial-gradient(rgba(17,17,17,.16) 2.2px, transparent 2.6px); background-size: 22px 22px; }
+.bg-sun   { background-color: var(--color-sun); }
+.bg-hot   { background-color: var(--color-hot); }
+.bg-sky   { background-color: var(--color-sky); }
+.bg-lime  { background-color: var(--color-lime); }
+.bg-bubble{ background-color: var(--color-bubble); }
+.bg-cream { background-color: var(--color-cream); }
+.bg-night { background-color: #151515; background-image: radial-gradient(rgba(255,255,255,.09) 2px, transparent 2.4px); background-size: 22px 22px; color: #fff; }
+.sunburst { position: absolute; left: 50%; top: 50%; width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax; pointer-events: none;
+  background: repeating-conic-gradient(var(--c1, #ffd23f) 0deg 9deg, var(--c2, #ff9f1c) 9deg 18deg); animation: spin 26s linear infinite; }
+.sunburst.fast { animation-duration: 6s; }
+
+/* ---------- ชิ้นส่วนหลัก (อยู่ใน layer components ให้ utility ของ Tailwind แก้ทับได้) ---------- */
+@layer components {
+.card, .card-sm, .chip, .btn, .input { color: var(--color-ink); }
+.card { background: #fff; border: 4px solid var(--color-ink); border-radius: 22px; box-shadow: 7px 7px 0 var(--color-ink); }
+.card-sm { background: #fff; border: 3px solid var(--color-ink); border-radius: 16px; box-shadow: 4px 4px 0 var(--color-ink); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .45em; border: 3px solid var(--color-ink); border-radius: 14px;
+  box-shadow: 4px 4px 0 var(--color-ink); font-weight: 800; background: #fff; color: var(--color-ink); transition: transform .06s, box-shadow .06s; user-select: none; }
+.btn:hover:not(:disabled) { transform: translate(-1px,-1px); box-shadow: 5px 5px 0 var(--color-ink); }
+.btn:active:not(:disabled) { transform: translate(4px,4px); box-shadow: 0 0 0 var(--color-ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-hot { background: var(--color-hot); color: #fff; }
+.btn-sun { background: var(--color-sun); }
+.btn-sky { background: var(--color-sky); color: #fff; }
+.btn-lime { background: var(--color-lime); }
+.btn-bubble { background: var(--color-bubble); }
+.btn-ink { background: var(--color-ink); color: #fff; }
+.input { background: #fff; border: 3px solid var(--color-ink); border-radius: 12px; padding: .6rem .8rem; outline: none; font-weight: 500; }
+.input:focus { box-shadow: 4px 4px 0 var(--color-hot); }
+.chip { display: inline-flex; align-items: center; gap: .4rem; background: #fff; border: 3px solid var(--color-ink); border-radius: 999px; padding: .2rem .8rem; font-weight: 700; box-shadow: 3px 3px 0 var(--color-ink); }
+.tag { display: inline-block; background: var(--color-ink); color: #fff; font-weight: 800; padding: .15rem .6rem; border-radius: 8px; transform: rotate(-2deg); }
+
+}
+
+/* ตัวหนังสือหัวข้อ: ตัวหนา เอียง ขอบดำ เงาแข็ง */
+.shout { font-weight: 900; font-style: italic; letter-spacing: -.01em; line-height: 1.05; color: #fff;
+  -webkit-text-stroke: .09em var(--color-ink); paint-order: stroke fill; text-shadow: .07em .07em 0 var(--color-ink); }
+.shout-sun { color: var(--color-sun); }
+.shout-hot { color: var(--color-hot); }
+.shout-aqua { color: var(--color-aqua); }
+.shout-bubble { color: var(--color-bubble); }
+.shout-lime { color: var(--color-lime); }
+
+/* ป้ายวิ่ง */
+.marquee { overflow: hidden; white-space: nowrap; border-block: 4px solid var(--color-ink); background: var(--color-ink); color: var(--color-sun); }
+.marquee > div { display: inline-block; padding: .35rem 0; animation: marquee 22s linear infinite; font-weight: 900; font-style: italic; letter-spacing: .04em; }
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+/* ---------- แอนิเมชัน ---------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pop-in { 0% { transform: scale(.3) rotate(-8deg); opacity: 0; } 65% { transform: scale(1.12) rotate(2deg); opacity: 1; } 100% { transform: scale(1) rotate(var(--r, 0deg)); } }
+.pop-in { animation: pop-in .42s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes rise { from { transform: translateY(40px) rotate(var(--r, 0deg)); opacity: 0; } to { transform: rotate(var(--r, 0deg)); opacity: 1; } }
+.rise { animation: rise .45s cubic-bezier(.2,1.3,.4,1) both; }
+@keyframes wobble { 0%,100% { transform: rotate(calc(var(--r, 0deg) - 3deg)); } 50% { transform: rotate(calc(var(--r, 0deg) + 3deg)); } }
+.wobble { animation: wobble 1.6s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-12px) rotate(var(--r, 0deg)); } }
+.bob { animation: bob 2.2s ease-in-out infinite; }
+@keyframes shake { 0%,100% { transform: translate(0,0) rotate(0); } 25% { transform: translate(-5px,3px) rotate(-2deg); } 50% { transform: translate(5px,-3px) rotate(2deg); } 75% { transform: translate(-4px,-2px) rotate(-1deg); } }
+.shake { animation: shake .3s linear infinite; }
+.shake-hard { animation: shake .12s linear infinite; }
+@keyframes jelly { 0%,100% { transform: scale(1,1); } 30% { transform: scale(1.18,.84); } 50% { transform: scale(.88,1.12); } 70% { transform: scale(1.06,.95); } }
+.jelly { animation: jelly .9s ease-in-out infinite; }
+@keyframes count-zoom { 0% { transform: scale(3.2) rotate(-12deg); opacity: 0; } 22% { transform: scale(1) rotate(4deg); opacity: 1; } 80% { transform: scale(.92) rotate(-2deg); opacity: 1; } 100% { transform: scale(.3); opacity: 0; } }
+.count-zoom { animation: count-zoom 1s cubic-bezier(.2,1.2,.4,1) both; }
+@keyframes slap { 0% { transform: scale(3.4) rotate(calc(var(--r, 0deg) - 25deg)); opacity: 0; } 55% { transform: scale(.9) rotate(var(--r, 0deg)); opacity: 1; } 75% { transform: scale(1.06) rotate(var(--r, 0deg)); } 100% { transform: scale(1) rotate(var(--r, 0deg)); } }
+.slap { animation: slap .5s cubic-bezier(.2,1.2,.3,1) both; }
+@keyframes stamp { 0% { transform: scale(5) rotate(-20deg); opacity: 0; filter: blur(8px); } 50% { transform: scale(.88) rotate(3deg); opacity: 1; filter: none; } 70% { transform: scale(1.08) rotate(-1deg); } 100% { transform: scale(1) rotate(var(--r, 0deg)); } }
+.stamp { animation: stamp .7s cubic-bezier(.2,1,.3,1) both; }
+@keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+.flash { position: fixed; inset: 0; background: #fff; pointer-events: none; z-index: 60; animation: flash .7s ease-out forwards; }
+@keyframes screen-shake { 0%,100% { transform: none; } 15% { transform: translate(-14px, 8px) rotate(-.6deg); } 30% { transform: translate(12px,-10px) rotate(.6deg); } 45% { transform: translate(-10px,-6px); } 60% { transform: translate(8px, 8px); } 80% { transform: translate(-4px, 2px); } }
+.screen-shake { animation: screen-shake .55s ease-out; }
+@keyframes qmark { 0%,100% { transform: rotate(-8deg) scale(1); } 50% { transform: rotate(8deg) scale(1.12); } }
+.qmark { animation: qmark 1s ease-in-out infinite; display: inline-block; }
+@keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.bar-grow { transform-origin: left; animation: bar-grow .8s cubic-bezier(.2,1.3,.3,1) both; }
+@keyframes unshadow { 0% { filter: brightness(0); transform: scale(1) rotate(-3deg); } 35% { filter: brightness(0); transform: scale(1.06) rotate(3deg); } 55% { filter: brightness(4); transform: scale(1.14) rotate(-2deg); } 100% { filter: none; transform: scale(1) rotate(-2deg); } }
+.unshadow { animation: unshadow 1.1s ease-out both; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }

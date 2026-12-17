@@ -1,0 +1,210 @@
+"""SQL-level tests: run against a local Postgres loaded with supabase_stub.sql + schema.sql."""
+import json, time, uuid, threading, psycopg, sys
+DSN = "host=/tmp port=54322 user=postgres dbname=pg"
+PASS = 0
+def ok(cond, msg):
+    global PASS
+    if not cond: print("FAIL:", msg); sys.exit(1)
+    PASS += 1; print("  ✓", msg)
+
+def call(uid, fn, role="authenticated", **kw):
+    with psycopg.connect(DSN, autocommit=False) as c:
+        cur = c.cursor()
+        cur.execute(f"set local role {role}")
+        if uid: cur.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({"sub": uid, "role": role}),))
+        args = ", ".join(f"{k} => %({k})s" for k in kw)
+        cur.execute(f"select public.{fn}({args})", kw)
+        v = cur.fetchone()[0]; c.commit()
+        return str(v) if isinstance(v, uuid.UUID) else v
+
+def err(uid, fn, **kw):
+    try: call(uid, fn, **kw); return None
+    except psycopg.Error as e: return e.diag.message_primary
+
+def sql(q, *a, role=None, uid=None):
+    with psycopg.connect(DSN) as c:
+        cur = c.cursor()
+        if role: cur.execute(f"set local role {role}")
+        if uid: cur.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({"sub": uid}),))
+        cur.execute(q, a)
+        try: return cur.fetchall()
+        except psycopg.ProgrammingError: return None
+
+def new_user(email=None):
+    return str(sql("insert into auth.users(email,is_anonymous) values (%s,%s) returning id", email, email is None)[0][0])
+
+print("== setup")
+ADMIN = new_user("admin@test"); sql("insert into admins(user_id) values (%s)", ADMIN)
+players = [new_user() for _ in range(31)]
+ok(call(ADMIN, "whoami")["is_admin"] is True, "admin recognised")
+ok(call(players[0], "whoami")["is_admin"] is False, "player is not admin")
+
+print("== permissions")
+ok(err(players[0], "admin_create_room") == "not_admin", "player cannot create room")
+ok(err(players[0], "admin_list_people") == "not_admin", "player cannot list people (with photo paths)")
+for t in ["rounds", "votes", "room_players", "people", "rooms", "settings", "admins"]:
+    try: sql(f"select * from public.{t}", role="authenticated", uid=players[0]); ok(False, t)
+    except psycopg.Error as e: ok("permission denied" in str(e), f"player cannot read table {t} directly")
+try: sql("insert into public.votes values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid())", role="authenticated", uid=players[0]); ok(False,"x")
+except psycopg.Error as e: ok("permission denied" in str(e), "player cannot insert votes directly")
+try: sql("update public.room_players set score = 9999", role="authenticated", uid=players[0]); ok(False,"x")
+except psycopg.Error as e: ok("permission denied" in str(e), "player cannot edit scores directly")
+ok(sql("select count(*) from public.room_signals", role="authenticated", uid=players[0]) is not None, "player can read realtime signal table")
+try: sql("select public.get_state('0000')", role="anon"); ok(False,"x")
+except psycopg.Error as e: ok("permission denied" in str(e), "unauthenticated (anon key only) cannot call functions")
+ok(err(players[0], "_bump", p_room=str(uuid.uuid4())) is not None, "internal helper functions not callable by players")
+try: sql("insert into storage.objects(bucket_id,name) values ('media','x.png')", role="authenticated", uid=players[0]); ok(False,"x")
+except psycopg.Error as e: ok("row-level security" in str(e), "player cannot upload to storage")
+sql("insert into storage.objects(bucket_id,name) values ('media','people/a.png')", role="authenticated", uid=ADMIN); ok(True, "admin can upload to storage")
+
+print("== roster & content")
+names = [f"เพื่อน{i:02d}" for i in range(29)]
+people = [call(ADMIN, "admin_save_person", p=json.dumps({"name": n, "photo_path": f"people/{n}.png", "shadow_path": f"people/{n}-s.png", "voice_path": f"people/{n}.mp3"})) for n in names]
+qs = call(ADMIN, "admin_list_questions"); ok(len(qs) == 8, "8 sample questions seeded")
+shadow = call(ADMIN, "admin_save_shadow", p=json.dumps({"person_id": people[5], "time_limit": 20}))
+
+print("== joining (29 concurrent)")
+room = call(ADMIN, "admin_create_room", p_max=29)["code"]
+errs = []
+def j(i):
+    e = err(players[i], "join_room", p_code=room, p_person_id=people[i])
+    if e: errs.append(e)
+ts = [threading.Thread(target=j, args=(i,)) for i in range(29)]; [t.start() for t in ts]; [t.join() for t in ts]
+ok(not errs, f"29 players joined concurrently (errors: {errs})")
+st = call(ADMIN, "get_state", p_code=room); ok(len(st["players"]) == 29, "host sees 29 players")
+ok(err(players[29], "join_room", p_code=room, p_name="แขก") == "room_full", "30th player rejected: room_full")
+call(ADMIN, "admin_set_max_players", p_code=room, p_max=31)
+ok(err(players[29], "join_room", p_code=room, p_person_id=people[0]) == "person_taken", "cannot claim a taken name")
+ok(err(players[29], "join_room", p_code=room, p_name="เพื่อน03") == "name_in_roster", "typed name matching roster is refused")
+ok(call(players[29], "join_room", p_code=room, p_name="แขกรับเชิญ")["ok"], "guest with typed name joins")
+pid_before = call(players[3], "get_state", p_code=room)["me"]["id"]
+call(players[3], "join_room", p_code=room, p_person_id=people[3])
+ok(call(players[3], "get_state", p_code=room)["me"]["id"] == pid_before, "rejoin keeps same player identity")
+ok(err(players[30], "get_state", p_code="9999x") == "room_not_found", "bad room code -> room_not_found")
+
+print("== GAME 1: who is the most")
+q = qs[0]
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=q["id"])
+st = call(players[0], "get_state", p_code=room); rid = st["round"]["id"]
+ok(st["room"]["phase"] == "voting" and st["round"]["prompt"] == q["text"], "players see the same question")
+ok(err(players[0], "submit_vote", p_code=room, p_round_id=rid, p_target=people[0]) == "no_self_vote", "cannot vote for yourself")
+# plan: A=people[0] 6, B=people[1] 6, C=people[2] 4, D=people[3] 4, E=people[4] 3, rest spread single
+plan = {}
+voters = [i for i in range(30) if i not in (0,1,2,3)]  # 26 voters + 4 below
+targets = [0]*6 + [1]*6 + [2]*4 + [3]*4 + [4]*3 + [5,6,7,8,9]  # 28
+plan_list = list(zip(list(range(4,30)) + [0,1], targets[:26] + [9,8]))
+verrs = []
+def v(i, t):
+    e = err(players[i], "submit_vote", p_code=room, p_round_id=rid, p_target=people[t])
+    if e: verrs.append((i, e))
+ts = [threading.Thread(target=v, args=pt) for pt in plan_list]; [t.start() for t in ts]; [t.join() for t in ts]
+ok(not verrs, f"28 concurrent votes accepted (errors {verrs})")
+ok(err(players[4], "submit_vote", p_code=room, p_round_id=rid, p_target=people[1]) == "already_voted", "double vote rejected")
+st = call(players[10], "get_state", p_code=room)
+ok(st["round"]["votes_count"] == 28 and "reveal" not in st["round"], "vote count visible, no results before close")
+ok(st["round"]["my_vote"] is not None, "player sees own vote recorded")
+call(ADMIN, "admin_close_round", p_code=room)
+ok(call(ADMIN, "admin_close_round", p_code=room).get("already"), "closing twice is harmless")
+ok(err(players[2], "submit_vote", p_code=room, p_round_id=rid, p_target=people[0]) == "voting_closed", "vote after close rejected")
+def rv(uid=players[10]): return call(uid, "get_state", p_code=room)["round"]["reveal"]
+r = rv(); blob = json.dumps(r)
+ok(r["total_steps"] == 7 and [t["place"] for t in r["tiers"]] == [3, 2, 1], "dense ranking: places 3,2,1 revealed bottom-up")
+ok([t["size"] for t in r["tiers"]] == [1, 2, 2], "tie sizes: 3rd=1 person, 2nd=2 tied, 1st=2 tied")
+ok(all(t["status"] == "hidden" for t in r["tiers"]) and "people" not in blob and people[0] not in blob, "nothing revealed before host presses")
+call(ADMIN, "admin_reveal_next", p_code=room); r = rv()
+ok(r["tiers"][0]["status"] == "tease" and "people" not in json.dumps(r), "step1: rank-3 teaser shows '?' only")
+ok(call(ADMIN, "admin_reveal_next", p_code=room).get("ignored"), "accidental double-press ignored")
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room); r = rv()
+t0 = r["tiers"][0]
+ok(t0["status"] == "shown" and t0["votes"] == 3 and [p["id"] for p in t0["people"]] == [people[4]], "step2: rank 3 revealed = person E with 3 votes")
+ok(r["tiers"][1]["status"] == "hidden" and people[0] not in json.dumps(r) and people[2] not in json.dumps(r), "ranks 1-2 still secret")
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room)
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room); r = rv(); t2 = r["tiers"][1]
+ok(t2["status"] == "shown" and t2["votes"] == 4 and sorted(p["id"] for p in t2["people"]) == sorted([people[2], people[3]]), "rank 2 = 2 tied people with 4 votes")
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room)
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room); r = rv()
+ok(r["tiers"][2]["status"] == "countdown" and people[0] not in json.dumps(r), "rank 1 in countdown: identity still not sent")
+time.sleep(0.7); ok(call(ADMIN, "admin_reveal_next", p_code=room).get("ignored"), "host cannot skip past the rank-1 countdown")
+time.sleep(3.0); r = rv(); t1 = r["tiers"][2]
+ok(t1["status"] == "shown" and t1["votes"] == 6 and sorted(p["id"] for p in t1["people"]) == sorted([people[0], people[1]]), "after countdown: rank 1 = 2 tied people with 6 votes")
+ok(not r["podium"], "podium not shown until host presses")
+time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room)
+ok(rv()["podium"] is True and rv()["step"] == 7, "final step: podium summary")
+ok(t1["people"][0]["photo_path"] and t1["people"][0]["voice_path"], "revealed people include photo & voice")
+
+print("== deadline")
+call(ADMIN, "admin_save_question", p=json.dumps({"id": qs[1]["id"], "text": qs[1]["text"], "time_limit": 5}))
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[1]["id"])
+rid2 = call(players[5], "get_state", p_code=room)["round"]["id"]
+time.sleep(7.2)
+ok(err(players[5], "submit_vote", p_code=room, p_round_id=rid2, p_target=people[1]) == "time_up", "vote after deadline rejected")
+call(ADMIN, "admin_close_round", p_code=room)
+r = rv(); ok(r["no_votes"] and r["total_steps"] == 0, "round with no votes handled")
+ok(err(players[5], "submit_vote", p_code=room, p_round_id=rid, p_target=people[1]) == "voting_closed", "vote on an old round rejected")
+
+print("== GAME 2: shadow")
+call(ADMIN, "admin_start_round", p_code=room, p_game="shadow", p_item=shadow)
+st = call(players[0], "get_state", p_code=room); rid3 = st["round"]["id"]; blob = json.dumps(st)
+ok(st["round"]["game"] == "shadow" and st["round"]["shadow_path"] == "people/เพื่อน05-s.png", "players see the silhouette")
+ok("admin" not in st and "stickers" in st, "players get sticker list but never the host's photo/voice preload list")
+ok(len(call(ADMIN, "get_state", p_code=room)["admin"]["media"]) == 29, "host gets all 29 photos/voices to preload")
+ok(people[5] not in json.dumps(st["round"]) and "เพื่อน05.png" not in blob and ".mp3" not in blob, "answer/photo/voice not leaked during voting")
+# 10 correct (players 0..9 vote people[5]), 15 wrong
+for i in range(25):
+    call(players[i], "submit_vote", p_code=room, p_round_id=rid3, p_target=people[5] if i < 10 else people[7])
+ok(call(players[5], "get_state", p_code=room)["me"]["score"] == 0, "no points before close")
+call(ADMIN, "admin_close_round", p_code=room)
+st = call(players[0], "get_state", p_code=room)
+ok(st["round"]["reveal"]["status"] == "hidden" and "answer" not in st["round"]["reveal"] and st["me"]["score"] == 0, "closed: answer hidden, no points yet")
+call(ADMIN, "admin_reveal_next", p_code=room)
+st = call(players[0], "get_state", p_code=room)
+ok(st["round"]["reveal"]["status"] == "countdown" and "answer" not in st["round"]["reveal"] and st["me"]["score"] == 0, "countdown: still hidden, no points (no early leak)")
+time.sleep(3.2)
+res = []
+ts = [threading.Thread(target=lambda i=i: res.append(call(players[i], "get_state", p_code=room))) for i in range(25)]
+[t.start() for t in ts]; [t.join() for t in ts]
+st = call(players[0], "get_state", p_code=room); rv3 = st["round"]["reveal"]
+ok(rv3["status"] == "shown" and rv3["answer"]["id"] == people[5] and rv3["answer"]["name"] == "เพื่อน05", "reveal shows correct person")
+ok(rv3["correct_count"] == 10 and rv3["my_correct"] is True, "correct count = 10; player 0 marked correct")
+ok(call(players[15], "get_state", p_code=room)["round"]["reveal"]["my_correct"] is False, "wrong guess marked wrong")
+scores = call(ADMIN, "get_state", p_code=room)["admin"]["scores"]
+ok(sorted(s["score"] for s in scores).count(100) == 10 and max(s["score"] for s in scores) == 100, "exactly 10 players got +100 once (25 concurrent reads didn't double-award)")
+
+print("== leaderboard / controls")
+call(ADMIN, "admin_set_phase", p_code=room, p_phase="leaderboard")
+lb = call(players[20], "get_state", p_code=room)["leaderboard"]
+ok(len(lb) == 10 and lb[0]["score"] == 100, "leaderboard top 10")
+adm = call(ADMIN, "get_state", p_code=room)["admin"]
+ok(q["id"] in adm["played_questions"] and shadow in adm["played_shadows"], "played questions tracked for host")
+call(ADMIN, "admin_reset_scores", p_code=room)
+ok(all(s["score"] == 0 for s in call(ADMIN, "get_state", p_code=room)["admin"]["scores"]), "reset scores")
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[2]["id"]); call(ADMIN, "admin_skip_round", p_code=room)
+ok(call(ADMIN, "get_state", p_code=room)["room"]["phase"] == "lobby" and qs[2]["id"] not in call(ADMIN, "get_state", p_code=room)["admin"]["played_questions"], "skip returns to lobby and isn't counted as played")
+kid = call(players[29], "get_state", p_code=room)["me"]["id"]
+call(ADMIN, "admin_kick", p_code=room, p_player=kid)
+ok(call(players[29], "get_state", p_code=room)["me"] is None, "kicked player is removed")
+ok(call(players[1], "leave_room", p_code=room)["ok"] and call(players[1], "get_state", p_code=room)["me"] is None, "player can leave")
+call(ADMIN, "admin_set_phase", p_code=room, p_phase="ended")
+ok(err(players[30], "join_room", p_code=room, p_name="late") == "room_not_found", "ended room cannot be joined")
+ok(err(players[0], "admin_reopen_room", p_code=room) == "not_admin", "player cannot reopen a room")
+ok(call(ADMIN, "admin_reopen_room", p_code=room)["ok"], "admin reopens ended room")
+st = call(players[0], "get_state", p_code=room)
+ok(st["room"]["phase"] == "lobby" and st["me"] is not None, "after reopen: same room back in lobby, players still joined")
+ok(call(ADMIN, "admin_reopen_room", p_code=room).get("already_open"), "reopening twice is harmless")
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[3]["id"])
+ok(call(players[0], "get_state", p_code=room)["room"]["phase"] == "voting", "can play again after reopen")
+call(ADMIN, "admin_set_phase", p_code=room, p_phase="ended")
+call(ADMIN, "admin_reopen_room", p_code=room, p_reset_scores=True)
+ok(all(x["score"] == 0 for x in call(ADMIN, "get_state", p_code=room)["admin"]["scores"]), "reopen with reset clears scores")
+ok(err(players[0], "admin_save_settings", p=json.dumps({"sounds": {}})) == "not_admin", "player cannot change sound settings")
+fns = [r[0] for r in sql("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'admin\_%%' order by 1")]
+denied = []
+for fn in fns:
+    args = sql("select pg_get_function_identity_arguments(p.oid) from pg_proc p where p.proname=%s", fn)[0][0]
+    kw = {}
+    for a in [x.strip() for x in args.split(",") if x.strip()]:
+        name, typ = a.split(" ", 1)
+        kw[name] = {"text": "0000", "uuid": str(uuid.uuid4()), "integer": "5", "jsonb": "{}", "boolean": "false"}.get(typ, "0000")
+    if err(players[2], fn, **kw) == "not_admin": denied.append(fn)
+ok(len(denied) == len(fns), f"all {len(fns)} admin_* functions refuse a regular player ({set(fns)-set(denied) or 'none allowed'})")
+print(f"\nALL {PASS} CHECKS PASSED")

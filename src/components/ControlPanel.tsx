@@ -1,0 +1,152 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trophy, Users, Vote,
+} from 'lucide-react'
+import { errMsg, rpc } from '../lib/api'
+import { nextRevealLabel, revealFinished } from '../lib/reveal'
+
+const PHASE_TH: Record<string, string> = {
+  lobby: 'รอผู้เล่น', voting: 'กำลังโหวต', closed: 'ปิดโหวตแล้ว', revealing: 'กำลังเฉลย', leaderboard: 'ตารางคะแนน', ended: 'จบเกม',
+}
+
+/** โหลดรายการคำถาม/โจทย์เงา สำหรับเลือกเล่น */
+export function useContent() {
+  const [questions, setQ] = useState<any[]>([])
+  const [shadows, setS] = useState<any[]>([])
+  const load = useCallback(async () => {
+    const [q, s] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_shadows')])
+    setQ(q); setS(s)
+  }, [])
+  useEffect(() => { void load().catch(() => {}) }, [load])
+  return { questions, shadows, reload: load }
+}
+
+/** การกระทำหลักของ Host ตามสถานะ (ใช้กับปุ่มใหญ่และปุ่ม Space) */
+export function useHostActions(state: any, code: string, refresh: () => Promise<void>, onError: (m: string) => void) {
+  const content = useContent()
+  const [busy, setBusy] = useState(false)
+  const run = useCallback(async (fn: string, args: Record<string, unknown> = {}) => {
+    setBusy(true)
+    try { await rpc(fn, { p_code: code, ...args }); await refresh() } catch (e) { onError(errMsg(e)) } finally { setBusy(false) }
+  }, [code, refresh, onError])
+
+  const nextItem = useCallback((game: 'most' | 'shadow') => {
+    const played: string[] = game === 'most' ? state?.admin?.played_questions ?? [] : state?.admin?.played_shadows ?? []
+    const list = (game === 'most' ? content.questions : content.shadows).filter((x) => x.enabled && (game === 'most' || x.shadow_path))
+    return list.find((x) => !played.includes(x.id)) ?? null
+  }, [state, content.questions, content.shadows])
+
+  const startNext = useCallback(async (game: 'most' | 'shadow') => {
+    await content.reload().catch(() => {})
+    const item = nextItem(game)
+    if (!item) { onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'เล่นโจทย์เงาครบแล้ว หรือยังไม่มีรูปเงา'); return }
+    await run('admin_start_round', { p_game: game, p_item: item.id })
+  }, [content, nextItem, run, onError])
+
+  const phase = state?.room?.phase
+  const round = state?.round
+  const rv = round?.reveal
+  let primary: { label: string; act: () => void } | null = null
+  if (phase === 'ended') primary = { label: 'เปิดห้องเล่นต่อ', act: () => run('admin_reopen_room', { p_reset_scores: false }) }
+  else if (phase === 'voting') primary = { label: 'ปิดโหวต', act: () => run('admin_close_round') }
+  else if (phase === 'closed' || phase === 'revealing') {
+    const lbl = nextRevealLabel(rv)
+    if (lbl) primary = { label: lbl, act: () => run('admin_reveal_next') }
+    else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? 'โจทย์เงาถัดไป' : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most') }
+  }
+  return { busy, run, primary, startNext, nextItem, content }
+}
+
+/** showAnswers=false บนจอโปรเจกเตอร์ เพื่อไม่ให้เฉลยโจทย์เงาหลุดขึ้นจอ */
+export function ControlPanel({ state, code, actions, showAnswers = false, collapsible = false }: any) {
+  const { busy, run, primary, startNext, content } = actions as ReturnType<typeof useHostActions>
+  const [tab, setTab] = useState<'most' | 'shadow' | 'players' | 'room'>('most')
+  const [open, setOpen] = useState(!collapsible)
+  const [max, setMax] = useState<number>(state.room.max_players)
+  useEffect(() => setMax(state.room.max_players), [state.room.max_players])
+  const phase = state.room.phase
+  const round = state.round
+  const played = new Set<string>([...(state.admin?.played_questions ?? []), ...(state.admin?.played_shadows ?? [])])
+  const voters = new Set<string>(state.admin?.voters ?? [])
+  const scores = new Map<string, number>((state.admin?.scores ?? []).map((s: any) => [s.id, s.score]))
+  const onlineCount = state.players.filter((p: any) => p.online).length
+  const b = 'btn px-3 py-2 text-sm'
+  const confirmRun = (msg: string, fn: string, args = {}) => { if (confirm(msg)) void run(fn, args) }
+
+  return (
+    <div className="space-y-3 text-left">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="tag">ห้อง {code}</span>
+        <span className="chip text-sm">{PHASE_TH[phase] ?? phase}</span>
+        <span className="chip text-sm"><Users size={15} /> {onlineCount} ออนไลน์ / {state.players.length} คน (สูงสุด {state.room.max_players})</span>
+        {round && phase === 'voting' && <span className="chip text-sm"><Vote size={15} /> {round.votes_count} โหวต</span>}
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        {primary && <button disabled={busy} onClick={primary.act} className="btn btn-hot px-5 py-2 text-base">{primary.label} <span className="text-xs opacity-75 font-semibold">[Space]</span></button>}
+        {(phase === 'lobby' || phase === 'leaderboard') && <>
+          <button disabled={busy} onClick={() => startNext('most')} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
+          <button disabled={busy} onClick={() => startNext('shadow')} className={`${b} btn-sky`}><Play size={16} /> เกม 2: Who is this shadow?</button>
+        </>}
+        {phase === 'ended' && <button disabled={busy} onClick={() => confirmRun('เปิดห้องใหม่และรีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reopen_room', { p_reset_scores: true })} className={b}><RotateCcw size={16} /> เล่นใหม่ (รีเซ็ตคะแนน)</button>}
+        {phase === 'voting' && <button disabled={busy} onClick={() => confirmRun('ข้ามคำถามนี้? (ไม่นับผล)', 'admin_skip_round')} className={b}><SkipForward size={16} /> ข้ามคำถาม</button>}
+        {phase !== 'lobby' && phase !== 'ended' && <button disabled={busy} onClick={() => run('admin_set_phase', { p_phase: 'lobby' })} className={b}><Pause size={16} /> กลับหน้ารอ</button>}
+        {phase !== 'leaderboard' && phase !== 'ended' && <button disabled={busy} onClick={() => run('admin_set_phase', { p_phase: 'leaderboard' })} className={b}><Trophy size={16} /> ตารางคะแนน</button>}
+        {collapsible && <button onClick={() => setOpen((o) => !o)} className={`${b} btn-ink ml-auto`}>{open ? <><ChevronDown size={16} /> ย่อ</> : <><ChevronUp size={16} /> จัดการ</>}</button>}
+      </div>
+
+      {open && <>
+        <div className="flex gap-1.5 flex-wrap">
+          {([['most', 'เกม 1 คำถาม'], ['shadow', 'เกม 2 เงา'], ['players', `ผู้เล่น (${state.players.length})`], ['room', 'ตั้งค่าห้อง']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} className={`btn px-3 py-1 text-sm ${tab === k ? 'btn-ink' : ''}`}>{l}</button>
+          ))}
+          <button onClick={() => content.reload()} className="btn px-2 py-1 ml-auto" title="โหลดรายการใหม่"><RefreshCw size={15} /></button>
+        </div>
+
+        <div className="max-h-[34vh] overflow-y-auto no-scrollbar space-y-1.5 pr-1">
+          {tab === 'most' && (content.questions.length === 0
+            ? <div className="font-semibold">ยังไม่มีคำถาม เพิ่มได้ในหน้าหลังบ้าน</div>
+            : content.questions.map((q: any) => (
+              <div key={q.id} className={`card-sm flex items-center gap-2 px-3 py-1.5 ${q.enabled ? '' : 'opacity-50'}`} style={{ boxShadow: '2px 2px 0 #111' }}>
+                <span className="w-16 text-xs font-bold">{played.has(q.id) ? 'เล่นแล้ว' : ''}</span>
+                <span className="flex-1 text-sm font-semibold">{q.text} <span className="opacity-60">· {q.time_limit} วิ{q.enabled ? '' : ' · ปิดใช้งาน'}</span></span>
+                <button disabled={busy} onClick={() => run('admin_start_round', { p_game: 'most', p_item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
+              </div>
+            )))}
+          {tab === 'shadow' && (content.shadows.length === 0
+            ? <div className="font-semibold">ยังไม่มีโจทย์เงา เพิ่มได้ในหน้าหลังบ้าน</div>
+            : content.shadows.map((s: any, i: number) => (
+              <div key={s.id} className={`card-sm flex items-center gap-2 px-3 py-1.5 ${s.enabled ? '' : 'opacity-50'}`} style={{ boxShadow: '2px 2px 0 #111' }}>
+                <span className="w-16 text-xs font-bold">{played.has(s.id) ? 'เล่นแล้ว' : ''}</span>
+                <span className="flex-1 text-sm font-semibold">โจทย์เงา #{i + 1}{' '}
+                  <span className="opacity-60">{showAnswers ? `(เฉลย: ${s.person_name}) ` : ''}· {s.time_limit} วิ{!s.shadow_path ? ' · ยังไม่มีรูปเงา!' : ''}</span></span>
+                <button disabled={busy || !s.shadow_path} onClick={() => run('admin_start_round', { p_game: 'shadow', p_item: s.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
+              </div>
+            )))}
+          {tab === 'players' && (state.players.length === 0 ? <div className="font-semibold">ยังไม่มีผู้เล่น</div> :
+            state.players.map((p: any) => (
+              <div key={p.id} className="card-sm flex items-center gap-2 px-3 py-1 text-sm" style={{ boxShadow: '2px 2px 0 #111' }}>
+                <span className="w-3 h-3 rounded-full border-2 border-black" style={{ background: p.online ? '#2bd67b' : '#ddd' }} />
+                <span className="flex-1 font-semibold">{p.name}{voters.has(p.id) && phase === 'voting' ? '  (โหวตแล้ว)' : ''}</span>
+                <span className="font-semibold">{scores.get(p.id) ?? 0} คะแนน</span>
+                <button onClick={() => confirmRun(`นำ ${p.name} ออกจากห้อง?`, 'admin_kick', { p_player: p.id })} className="btn px-2 py-0.5 text-xs">ลบ</button>
+              </div>
+            )))}
+          {tab === 'room' && (
+            <div className="space-y-3 text-sm font-semibold">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span>จำนวนผู้เล่นสูงสุด</span>
+                <input type="number" min={1} max={200} value={max} onChange={(e) => setMax(+e.target.value)} className="input w-20 py-1" />
+                <button disabled={busy || max === state.room.max_players} onClick={() => run('admin_set_max_players', { p_max: max })} className={b}>บันทึก</button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button disabled={busy} onClick={() => confirmRun('รีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reset_scores')} className={b}><RotateCcw size={16} /> รีเซ็ตคะแนน</button>
+                <button disabled={busy} onClick={() => confirmRun('จบเกมและปิดห้องนี้? (เปิดกลับมาเล่นต่อได้)', 'admin_set_phase', { p_phase: 'ended' })} className={`${b} btn-hot`}><Square size={16} /> จบเกม / ปิดห้อง</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </>}
+    </div>
+  )
+}
