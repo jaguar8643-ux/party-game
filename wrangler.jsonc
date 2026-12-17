@@ -1,0 +1,10 @@
+// ตั้งค่าสำหรับ deploy เป็น Cloudflare Worker (Static Assets)
+// not_found_handling = single-page-application → เปิดลิงก์ /join/1234 หรือ /host ตรง ๆ ได้ ไม่ขึ้น 404
+{
+  "name": "party-game",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
