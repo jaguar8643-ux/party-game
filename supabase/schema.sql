@@ -578,6 +578,20 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- ลบห้องทิ้งถาวร (ผู้เล่น โหวต และรอบทั้งหมดของห้องนี้หายไปด้วย)
+create or replace function public.admin_delete_room(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  select * into r from public.rooms where code = btrim(p_code)
+   order by (phase = 'ended'), created_at desc limit 1 for update;
+  if r.id is null then raise exception 'room_not_found'; end if;
+  update public.rooms set current_round_id = null where id = r.id;
+  delete from public.rooms where id = r.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
 create or replace function public.admin_kick(p_code text, p_player uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.rooms;

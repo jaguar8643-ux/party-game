@@ -2,6 +2,7 @@
 # Full local E2E: fresh DB + admin user, rebuild site against fake API, admin UI setup, then the game.
 cd "$(dirname "$0")"
 ./start_pg.sh
+curl -s -o /dev/null localhost:4173 || (cd .. && setsid nohup npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &)
 ./reset.sh
 psql -h /tmp -p 54322 -U postgres -d pg -q -c "insert into auth.users(email,encrypted_password) values ('admin@party.test','secret123'); insert into public.admins(user_id) select id from auth.users where email='admin@party.test';"
 rm -rf .media/*

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errMsg, rpc } from '../lib/api'
-import { mediaUrl, uploadMedia } from '../lib/media'
+import { mediaUrl, removeMedia, uploadMedia } from '../lib/media'
+import { Trash2, Upload } from 'lucide-react'
 import { Avatar, Spinner } from '../components/ui'
 
 type Person = { id?: string; name: string; photo_path?: string | null; shadow_path?: string | null; voice_path?: string | null; active: boolean; sort: number }
@@ -72,12 +73,18 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
       const next = { ...p }
       for (const slot of Object.keys(files) as Slot[]) (next as any)[`${slot}_path`] = await uploadMedia(files[slot]!, 'people')
       await rpc('admin_save_person', { p: next })
+      // ลบไฟล์เก่าที่ถูกแทนที่หรือถูกลบออก
+      await removeMedia((['photo', 'shadow', 'voice'] as Slot[]).map((k) => (person as any)[`${k}_path`]).filter((old, i) => old && old !== (next as any)[`${(['photo', 'shadow', 'voice'] as Slot[])[i]}_path`]))
       setFiles({}); setPreviews({}); notify(`บันทึก ${p.name} แล้ว`); await reload()
     } catch (e) { notify(errMsg(e)) } finally { setBusy(false) }
   }
   const del = async () => {
     if (!confirm(`ลบ ${person.name}? (โจทย์เงาของคนนี้จะถูกลบด้วย)`)) return
-    try { await rpc('admin_delete_person', { p_id: person.id }); await reload() } catch (e) { notify(errMsg(e)) }
+    try {
+      await rpc('admin_delete_person', { p_id: person.id })
+      await removeMedia([person.photo_path, person.shadow_path, person.voice_path])
+      await reload()
+    } catch (e) { notify(errMsg(e)) }
   }
   const autoShadow = async () => {
     const src = url('photo')
@@ -93,7 +100,7 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={p.active} onChange={(e) => setP({ ...p, active: e.target.checked })} /> ใช้งาน</label>
         <label className="flex items-center gap-1 text-sm">ลำดับ <input type="number" value={p.sort} onChange={(e) => setP({ ...p, sort: +e.target.value })} className="w-16 input py-1 px-2" /></label>
         <button disabled={!dirty || busy} onClick={save} className="btn btn-hot px-4 py-2 rounded-xl font-bold text-sm">{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>
-        <button onClick={del} className="px-3 py-2 rounded-xl text-sm text-[#d62828] font-bold btn">ลบ</button>
+        <button onClick={del} className="btn btn-hot px-3 py-2 text-sm"><Trash2 size={16} /> ลบคนนี้</button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <MediaSlot title="รูปโปรไฟล์" kind="image" url={url('photo')} onPick={(f) => pick('photo', f)} onClear={() => clear('photo')} name={p.name} />
@@ -119,8 +126,8 @@ export function MediaSlot({ title, kind, url, onPick, onClear, name, extra }: {
           ? <div className="w-28 h-28 bg-white rounded-xl grid place-items-center overflow-hidden">{url ? <img src={url} className="max-w-full max-h-full object-contain" /> : <span className="opacity-50 text-xs">ยังไม่มีรูปเงา</span>}</div>
           : <Avatar name={name || '?'} url={url} size={112} />}
       <div className="flex gap-2 flex-wrap justify-center">
-        <button onClick={() => ref.current?.click()} className="btn px-3 py-1.5 rounded-lg text-sm">เลือกไฟล์</button>
-        {url && <button onClick={onClear} className="px-3 py-1.5 rounded-lg text-sm opacity-70 font-semibold">ลบ</button>}
+        <button onClick={() => ref.current?.click()} className="btn px-3 py-1.5 text-sm"><Upload size={15} /> {url ? 'เปลี่ยน' : 'เลือกไฟล์'}</button>
+        {url && <button onClick={() => { if (confirm(`ลบ${title}นี้? (กดบันทึกเพื่อยืนยัน)`)) onClear() }} className="btn btn-hot px-3 py-1.5 text-sm"><Trash2 size={15} /> ลบ</button>}
       </div>
       {extra}
       <input ref={ref} type="file" hidden accept={kind === 'audio' ? 'audio/mpeg,audio/wav,audio/*' : 'image/png,image/jpeg,image/webp,image/gif'}

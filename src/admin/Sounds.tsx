@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errMsg, rpc } from '../lib/api'
-import { mediaUrl, uploadMedia } from '../lib/media'
+import { mediaUrl, removeMedia, uploadMedia } from '../lib/media'
+import { Trash2 } from 'lucide-react'
 import { SOUND_KEYS, sound } from '../lib/sound'
 import { Spinner } from '../components/ui'
 
@@ -39,9 +40,9 @@ function SoundRow({ k, path, onSave, notify }: { k: { key: string; label: string
   const save = async () => {
     if (!file) return
     setBusy(true)
-    try { const p = await uploadMedia(file, 'sounds'); await onSave(p); setFile(null); setPreview(null); notify('บันทึกเสียงแล้ว') } catch (e) { notify(errMsg(e)) } finally { setBusy(false) }
+    try { const p = await uploadMedia(file, 'sounds'); await onSave(p); await removeMedia([path]); setFile(null); setPreview(null); notify('บันทึกเสียงแล้ว') } catch (e) { notify(errMsg(e)) } finally { setBusy(false) }
   }
-  const reset = async () => { setBusy(true); try { await onSave(null); notify('กลับไปใช้เสียงเริ่มต้นแล้ว') } catch (e) { notify(errMsg(e)) } finally { setBusy(false) } }
+  const reset = async () => { if (!confirm('ลบไฟล์เสียงนี้ แล้วกลับไปใช้เสียงเริ่มต้น?')) return; setBusy(true); try { await onSave(null); await removeMedia([path]); notify('กลับไปใช้เสียงเริ่มต้นแล้ว') } catch (e) { notify(errMsg(e)) } finally { setBusy(false) } }
 
   return (
     <div className={`flex flex-wrap items-center gap-2 p-3 card-sm ${file ? 'ring-4 ring-[#ff4d4d]' : ''}`}>
@@ -55,7 +56,7 @@ function SoundRow({ k, path, onSave, notify }: { k: { key: string; label: string
       <button onClick={stopAll} className="px-2 py-1.5 rounded-lg text-sm opacity-70 font-semibold">■</button>
       <button onClick={() => ref.current?.click()} className="btn px-3 py-1.5 rounded-lg text-sm">เลือกไฟล์</button>
       {file && <button disabled={busy} onClick={save} className="btn btn-hot px-3 py-1.5 rounded-lg text-sm font-bold">บันทึก</button>}
-      {path && !file && <button disabled={busy} onClick={reset} className="px-3 py-1.5 rounded-lg text-sm text-[#d62828] font-bold">ใช้ค่าเริ่มต้น</button>}
+      {path && !file && <button disabled={busy} onClick={reset} className="btn btn-hot px-3 py-1.5 text-sm"><Trash2 size={14} /> ลบเสียงนี้</button>}
       <input ref={ref} type="file" hidden accept="audio/mpeg,audio/wav,audio/*"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setPreview(URL.createObjectURL(f)) } e.target.value = '' }} />
     </div>

@@ -22,6 +22,7 @@ const MESSAGES: Record<string, string> = {
   not_signed_in: 'ยังไม่ได้เข้าสู่ระบบ',
   invalid_max: 'จำนวนผู้เล่นต้องอยู่ระหว่าง 1–200',
   invalid_phase: 'คำสั่งไม่ถูกต้อง',
+  'permission denied for function': 'เซสชันหลุด ลองรีเฟรชหน้านี้ (หรือสแกน QR ใหม่)',
 }
 
 export function errMsg(e: unknown): string {
@@ -38,8 +39,18 @@ export function isRoomNotFound(e: unknown) {
   return String((e as { message?: string })?.message || e).includes('room_not_found')
 }
 
+/** หน้าผู้เล่นตั้งตัวนี้ไว้: ถ้าเซสชันหลุด (permission denied) จะล็อกอินใหม่แล้วลองซ้ำให้อัตโนมัติ */
+let reauth: null | (() => Promise<unknown>) = null
+let reauthing: Promise<unknown> | null = null
+export function setReauthHandler(fn: null | (() => Promise<unknown>)) { reauth = fn }
+
 export async function rpc<T = any>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.rpc(fn, args)
+  let { data, error } = await supabase.rpc(fn, args)
+  if (error && reauth && /permission denied for function|JWT expired|invalid JWT/i.test(error.message)) {
+    reauthing ??= reauth().finally(() => { reauthing = null })   // หลายคำขอพร้อมกัน → ล็อกอินใหม่ครั้งเดียว
+    await reauthing.catch(() => {})
+    ;({ data, error } = await supabase.rpc(fn, args))
+  }
   if (error) throw new Error(error.message)
   return data as T
 }

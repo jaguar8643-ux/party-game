@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 import { errMsg, rpc } from '../lib/api'
-import { mediaUrl, uploadMedia } from '../lib/media'
+import { mediaUrl, removeMedia, uploadMedia } from '../lib/media'
 import { STICKER_CATS, Spinner, Sticker, StickerProvider, type StickerCat } from '../components/ui'
 
 /** คลังสติกเกอร์มีม: อัปโหลดรูปมีมเอง แยกตามช่วงของเกม (รองรับ GIF) */
@@ -23,7 +23,7 @@ export default function StickersTab({ notify }: { notify: (m: string) => void })
   }
   const remove = async (cat: StickerCat, path: string) => {
     if (!map || !confirm('ลบสติกเกอร์นี้?')) return
-    try { await save({ ...map, [cat]: (map[cat] ?? []).filter((p) => p !== path) }) } catch (e) { notify(errMsg(e)) }
+    try { await save({ ...map, [cat]: (map[cat] ?? []).filter((p) => p !== path) }); await removeMedia([path]) } catch (e) { notify(errMsg(e)) }
   }
 
   if (!map) return <Spinner />

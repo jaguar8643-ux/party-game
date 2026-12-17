@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trophy, Users, Vote,
+  ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trash2, Trophy, UserX, Users, Vote,
 } from 'lucide-react'
 import { errMsg, rpc } from '../lib/api'
 import { nextRevealLabel, revealFinished } from '../lib/reveal'
@@ -58,7 +58,7 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
 }
 
 /** showAnswers=false บนจอโปรเจกเตอร์ เพื่อไม่ให้เฉลยโจทย์เงาหลุดขึ้นจอ */
-export function ControlPanel({ state, code, actions, showAnswers = false, collapsible = false }: any) {
+export function ControlPanel({ state, code, actions, showAnswers = false, collapsible = false, onDeleted }: any) {
   const { busy, run, primary, startNext, content } = actions as ReturnType<typeof useHostActions>
   const [tab, setTab] = useState<'most' | 'shadow' | 'players' | 'room'>('most')
   const [open, setOpen] = useState(!collapsible)
@@ -129,7 +129,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
                 <span className="w-3 h-3 rounded-full border-2 border-black" style={{ background: p.online ? '#2bd67b' : '#ddd' }} />
                 <span className="flex-1 font-semibold">{p.name}{voters.has(p.id) && phase === 'voting' ? '  (โหวตแล้ว)' : ''}</span>
                 <span className="font-semibold">{scores.get(p.id) ?? 0} คะแนน</span>
-                <button onClick={() => confirmRun(`นำ ${p.name} ออกจากห้อง?`, 'admin_kick', { p_player: p.id })} className="btn px-2 py-0.5 text-xs">ลบ</button>
+                <button onClick={() => confirmRun(`เอา ${p.name} ออกจากห้อง? (ชื่อนี้จะว่าง ให้คนที่ถูกต้องเลือกได้)`, 'admin_kick', { p_player: p.id })} className="btn btn-hot px-2 py-0.5 text-xs"><UserX size={14} /> เอาออก</button>
               </div>
             )))}
           {tab === 'room' && (
@@ -142,6 +142,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
               <div className="flex flex-wrap gap-2">
                 <button disabled={busy} onClick={() => confirmRun('รีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reset_scores')} className={b}><RotateCcw size={16} /> รีเซ็ตคะแนน</button>
                 <button disabled={busy} onClick={() => confirmRun('จบเกมและปิดห้องนี้? (เปิดกลับมาเล่นต่อได้)', 'admin_set_phase', { p_phase: 'ended' })} className={`${b} btn-hot`}><Square size={16} /> จบเกม / ปิดห้อง</button>
+                <button disabled={busy} onClick={() => { if (confirm(`ลบห้อง ${code} ทิ้งถาวร? ผู้เล่นและผลโหวตทั้งหมดของห้องนี้จะหายไป (กู้คืนไม่ได้)`)) void run('admin_delete_room').then(() => onDeleted?.()) }} className={`${b} btn-ink`}><Trash2 size={16} /> ลบห้องนี้</button>
               </div>
             </div>
           )}

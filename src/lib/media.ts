@@ -49,3 +49,10 @@ export async function uploadMedia(file: File, folder: 'people' | 'sounds' | 'sti
   if (error) throw new Error(error.message)
   return path
 }
+
+/** ลบไฟล์ออกจากที่เก็บจริง (ใช้ตอนเปลี่ยน/ลบรูปหรือเสียง) — ถ้าลบไม่ได้ก็ไม่เป็นไร ไม่กระทบเกม */
+export async function removeMedia(paths: (string | null | undefined)[]) {
+  const list = paths.filter((p): p is string => !!p)
+  if (!list.length) return
+  try { await supabase.storage.from(BUCKET).remove(list) } catch { /* ignore */ }
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Check, Clock, LogOut, Search, X } from 'lucide-react'
 import { ensurePlayerSession } from '../lib/supabase'
-import { errMsg, rpc } from '../lib/api'
+import { errMsg, rpc, setReauthHandler } from '../lib/api'
 import { useRoomState, useTicker } from '../lib/useRoomState'
 import { mediaUrl } from '../lib/media'
 import { ensureImage, imagesReady } from '../lib/preload'
@@ -20,6 +20,7 @@ export default function Player() {
   const [toast, setToast] = useState<string | null>(null)
   const signIn = () => { setAuth('loading'); ensurePlayerSession().then(() => setAuth('ok')).catch((e) => setAuth(errMsg(e))) }
   useEffect(signIn, [])
+  useEffect(() => { setReauthHandler(() => ensurePlayerSession(true)); return () => setReauthHandler(null) }, [])
   const { state, notFound, online, refresh, now } = useRoomState(code, { enabled: auth === 'ok' })
   useTicker(250)
 

@@ -196,6 +196,10 @@ ok(call(players[0], "get_state", p_code=room)["room"]["phase"] == "voting", "can
 call(ADMIN, "admin_set_phase", p_code=room, p_phase="ended")
 call(ADMIN, "admin_reopen_room", p_code=room, p_reset_scores=True)
 ok(all(x["score"] == 0 for x in call(ADMIN, "get_state", p_code=room)["admin"]["scores"]), "reopen with reset clears scores")
+ok(err(players[0], "admin_delete_room", p_code=room) == "not_admin", "player cannot delete a room")
+call(ADMIN, "admin_delete_room", p_code=room)
+ok(err(players[0], "get_state", p_code=room) == "room_not_found", "admin deletes room: room is gone")
+ok(sql("select count(*) from room_players rp join rooms r on r.id = rp.room_id where r.code = %s", room)[0][0] == 0, "deleted room's players removed too")
 ok(err(players[0], "admin_save_settings", p=json.dumps({"sounds": {}})) == "not_admin", "player cannot change sound settings")
 fns = [r[0] for r in sql("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'admin\_%%' order by 1")]
 denied = []

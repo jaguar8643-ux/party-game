@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, Maximize, Settings2, Volume2 } from 'lucide-react'
+import { Check, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { ControlPanel, useHostActions } from '../components/ControlPanel'
 import {
@@ -51,6 +51,10 @@ function RoomPicker() {
                 <div key={r.code + r.created_at} className="card-sm flex items-center gap-3 px-3 py-2" style={{ boxShadow: '2px 2px 0 #111' }}>
                   <b className="text-2xl tracking-widest italic">{r.code}</b>
                   <span className="text-sm font-semibold flex-1">{r.phase === 'ended' ? 'จบแล้ว' : r.phase} · {r.players} คน</span>
+                  <button title="ลบห้อง" onClick={async () => {
+                    if (!confirm(`ลบห้อง ${r.code} ทิ้งถาวร? (ผู้เล่นและผลโหวตของห้องนี้จะหายไป)`)) return
+                    try { await rpc('admin_delete_room', { p_code: r.code }); setRooms(await rpc('admin_list_rooms')) } catch (e) { setErr(errMsg(e)) }
+                  }} className="btn px-2 py-1"><Trash2 size={15} /></button>
                   {r.phase !== 'ended'
                     ? <Link to={`/host/${r.code}`} className="btn btn-hot px-3 py-1 text-sm">เปิดจอ</Link>
                     : <button onClick={async () => { try { await rpc('admin_reopen_room', { p_code: r.code }); nav(`/host/${r.code}`) } catch (e) { setErr(errMsg(e)) } }}
@@ -67,6 +71,7 @@ function RoomPicker() {
 
 /* ------------------------------------------------------------ จอหลัก */
 function HostScreen({ code }: { code: string }) {
+  const nav = useNavigate()
   const { state, notFound, online, refresh, now } = useRoomState(code, { host: true })
   const [toast, setToast] = useState<string | null>(null)
   const [panel, setPanel] = useState(true)
@@ -119,7 +124,8 @@ function HostScreen({ code }: { code: string }) {
   if (notFound) return <Screen bg="cream" className="grid place-items-center min-h-[100dvh]"><div className="card p-8 text-center space-y-3"><div className="shout shout-hot text-4xl">ไม่เจอห้อง {code}</div><Link to="/host" className="btn px-4 py-2">กลับ</Link></div></Screen>
   if (!state) return <Screen className="grid place-items-center min-h-[100dvh]"><Spinner label="กำลังโหลดห้อง…" /></Screen>
 
-  const { bg, node, marquee } = stage(state, code, now())
+  const kick = (p: any) => { if (confirm(`เอา ${p.name} ออกจากห้อง?`)) void actions.run('admin_kick', { p_player: p.id }) }
+  const { bg, node, marquee } = stage(state, code, now(), kick)
   return (
     <StickerProvider value={state.stickers ?? null}>
       <Screen bg={bg} className="h-[100dvh] flex flex-col overflow-hidden">
@@ -137,7 +143,7 @@ function HostScreen({ code }: { code: string }) {
         </div>
         {panel && (
           <div className="relative z-30 m-3 mt-0 card px-4 py-3 max-h-[55vh] overflow-y-auto no-scrollbar">
-            <ControlPanel state={state} code={code} actions={actions} showAnswers={false} collapsible />
+            <ControlPanel state={state} code={code} actions={actions} showAnswers={false} collapsible onDeleted={() => nav('/host')} />
           </div>
         )}
         <Toast msg={toast} onDone={() => setToast(null)} />
@@ -225,11 +231,11 @@ function useHostEffects(state: any, now: () => number) {
 }
 
 /* ------------------------------------------------------------ ฉากต่าง ๆ */
-function stage(state: any, code: string, t: number): { bg: Bg; node: React.ReactNode; marquee?: string } {
+function stage(state: any, code: string, t: number, kick: (p: any) => void): { bg: Bg; node: React.ReactNode; marquee?: string } {
   const { room, round } = state
   if (room.phase === 'ended') return { bg: 'cream', node: <Leaderboard state={state} ended />, marquee: 'จบเกมแล้ว  ขอบคุณทุกคน' }
   if (room.phase === 'leaderboard') return { bg: 'lime', node: <Leaderboard state={state} />, marquee: 'ตารางคะแนน  LEADERBOARD' }
-  if (room.phase === 'lobby' || !round) return { bg: 'sun', node: <Lobby state={state} code={code} />, marquee: `สแกน QR เข้าเกม  รหัสห้อง ${code}  PARTY GAME` }
+  if (room.phase === 'lobby' || !round) return { bg: 'sun', node: <Lobby state={state} code={code} kick={kick} />, marquee: `สแกน QR เข้าเกม  รหัสห้อง ${code}  PARTY GAME` }
   if (room.phase === 'voting') return { bg: round.game === 'shadow' ? 'sky' : 'hot', node: <Voting state={state} t={t} />, marquee: round.game === 'shadow' ? 'WHO IS THIS SHADOW?  เงานี้คือใคร' : 'WHO IS THE MOST?  โหวตเลย' }
   if (round.game === 'shadow') {
     const rv = round.reveal
@@ -249,7 +255,7 @@ function stage(state: any, code: string, t: number): { bg: Bg; node: React.React
   return { bg, node: <MostReveal state={state} t={t} /> }
 }
 
-function Lobby({ state, code }: any) {
+function Lobby({ state, code, kick }: any) {
   const url = `${window.location.origin}/join/${code}`
   const [qr, setQr] = useState('')
   useEffect(() => { void QRCode.toDataURL(url, { width: 520, margin: 1, color: { dark: '#111111', light: '#ffffff' } }).then(setQr) }, [url])
@@ -272,8 +278,10 @@ function Lobby({ state, code }: any) {
         <div className="flex flex-wrap gap-3 content-start overflow-hidden">
           {state.players.length === 0 && <div className="card px-6 py-4 text-3xl font-black italic wobble">รอเพื่อน ๆ เข้ามา…</div>}
           {state.players.map((p: any) => (
-            <div key={p.id} className={`chip pop-in pl-1.5 pr-4 py-1.5 text-2xl ${p.online ? '' : 'opacity-40'}`} style={{ ['--r' as any]: tilt(p.id, 4) }}>
+            <div key={p.id} className={`group relative chip pop-in pl-1.5 pr-4 py-1.5 text-2xl ${p.online ? '' : 'opacity-40'}`} style={{ ['--r' as any]: tilt(p.id, 4) }}>
               <Avatar name={p.name} size={40} style={{ borderWidth: 3, borderRadius: 999, boxShadow: 'none' }} />{p.name}
+              <button onClick={() => kick(p)} title="เอาออกจากห้อง"
+                className="absolute -top-2 -right-2 hidden group-hover:grid place-items-center w-7 h-7 rounded-full border-[3px] border-black bg-[#ff4d4d] text-white"><X size={14} strokeWidth={4} /></button>
             </div>
           ))}
         </div>
