@@ -275,7 +275,7 @@ function Lobby({ state, code, kick }: any) {
           <h2 className="shout text-6xl">ใครมาแล้วบ้าง</h2>
           <div className="tag text-3xl">{state.players.length}/{state.room.max_players}</div>
         </div>
-        <div className="flex flex-wrap gap-3 content-start overflow-hidden">
+        <div className="flex flex-wrap gap-3 content-start overflow-y-auto no-scrollbar p-3 -m-3 pb-6">
           {state.players.length === 0 && <div className="card px-6 py-4 text-3xl font-black italic wobble">รอเพื่อน ๆ เข้ามา…</div>}
           {state.players.map((p: any) => (
             <div key={p.id} className={`group relative chip pop-in pl-1.5 pr-4 py-1.5 text-2xl ${p.online ? '' : 'opacity-40'}`} style={{ ['--r' as any]: tilt(p.id, 4) }}>
