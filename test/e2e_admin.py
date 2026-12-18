@@ -25,10 +25,13 @@ async def main():
             else:
                 await inputs.nth(1).set_input_files(f'assets/shadow{i}.png')
             if i<2: await inputs.nth(2).set_input_files(f'assets/voice{i}.wav')
-            if i==0: await page.screenshot(path='shots/a1-person-preview.png')
+            if i==0:
+                await card.locator('input[type=file][multiple]').set_input_files(['assets/photo2.png','assets/photo3.png','assets/photo4.png'])
+                await page.wait_for_timeout(300)
+                await page.screenshot(path='shots/a1-person-preview.png')
             await card.locator('button:has-text("บันทึก")').click()
             await page.wait_for_selector(f'text=บันทึก {NAMES[i]} แล้ว'); await page.wait_for_timeout(300)
-        print('✓ uploaded photo/shadow(/voice) for 6 people via UI (1 shadow auto-generated)')
+        print('✓ uploaded photo/shadow(/voice) for 6 people via UI (1 shadow auto-generated, 3 extra photos for บอส)')
         await page.screenshot(path='shots/a2-people.png')
         await page.click('button:has-text("เกม 2: เงา")'); await page.click('button:has-text("เพิ่มทุกคนที่มีรูปเงา")')
         await page.wait_for_selector('text=เพิ่ม 6 โจทย์'); await page.wait_for_timeout(500); print('✓ 6 shadow rounds created')

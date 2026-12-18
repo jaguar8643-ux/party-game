@@ -37,6 +37,8 @@ create table if not exists public.people (
   created_at  timestamptz not null default now()
 );
 
+alter table public.people add column if not exists extra_photos jsonb not null default '[]'::jsonb;  -- รูปเพิ่มเติม (สลับโชว์ตอนเฉลย)
+
 create table if not exists public.questions (
   id         uuid primary key default gen_random_uuid(),
   text       text not null check (length(btrim(text)) between 1 and 200),
@@ -88,6 +90,8 @@ create table if not exists public.rounds (
   created_at       timestamptz not null default now()
 );
 create index if not exists rounds_room on public.rounds(room_id);
+
+alter table public.rounds add column if not exists extra_photos jsonb not null default '[]'::jsonb;
 
 do $$ begin
   alter table public.rooms add constraint rooms_round_fk
@@ -246,7 +250,7 @@ begin
           if status = 'shown' then
             obj := obj || jsonb_build_object('votes', (t->>'votes')::int,
               'people', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name,
-                           'photo_path', p.photo_path, 'voice_path', p.voice_path) order by p.name), '[]'::jsonb)
+                           'photo_path', p.photo_path, 'voice_path', p.voice_path, 'extra_photos', p.extra_photos) order by p.name), '[]'::jsonb)
                          from public.people p where p.id::text in (select jsonb_array_elements_text(t->'ids'))));
           end if;
           v_tiers := v_tiers || jsonb_build_array(obj);
@@ -269,7 +273,8 @@ begin
         if status = 'shown' then
           v_reveal := v_reveal || jsonb_build_object(
             'answer', jsonb_build_object('id', rd.answer_person_id, 'name', rd.answer_name,
-                                         'photo_path', rd.photo_path, 'voice_path', rd.voice_path),
+                                         'photo_path', rd.photo_path, 'voice_path', rd.voice_path,
+                                         'extra_photos', rd.extra_photos),
             'correct_count', coalesce((rd.results->>'correct_count')::int, 0),
             'my_correct', case when v_my_vote is null then null else v_my_vote = rd.answer_person_id end);
         end if;
@@ -304,8 +309,8 @@ begin
     res := res || jsonb_build_object('admin', jsonb_build_object(
       'sounds', (select sounds from public.settings where id = 1),
       -- จอหลักโหลดรูป/เสียงทุกคนไว้ล่วงหน้า เฉลยแล้วรูปกับเสียงจะขึ้นพร้อมกันทันที (ส่งให้แอดมินเท่านั้น)
-      'media', (select coalesce(jsonb_agg(jsonb_build_object('photo_path', photo_path, 'voice_path', voice_path)), '[]'::jsonb)
-                from public.people where active and (photo_path is not null or voice_path is not null)),
+      'media', (select coalesce(jsonb_agg(jsonb_build_object('photo_path', photo_path, 'voice_path', voice_path, 'extra_photos', extra_photos)), '[]'::jsonb)
+                from public.people where active),
       'voters', case when rd.id is null then '[]'::jsonb else
                 (select coalesce(jsonb_agg(player_id), '[]'::jsonb) from public.votes where round_id = rd.id) end,
       'scores', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'score', score)), '[]'::jsonb)
@@ -449,14 +454,14 @@ begin
     values (r.id, 'most', q.id, q.text, q.time_limit, now() + make_interval(secs => q.time_limit))
     returning * into rd;
   elsif p_game = 'shadow' then
-    select sr.id, sr.time_limit, p.id as person_id, p.name, p.shadow_path, p.photo_path, p.voice_path into s
+    select sr.id, sr.time_limit, p.id as person_id, p.name, p.shadow_path, p.photo_path, p.voice_path, p.extra_photos into s
       from public.shadow_rounds sr join public.people p on p.id = sr.person_id where sr.id = p_item;
     if s.id is null then raise exception 'shadow_not_found'; end if;
     if s.shadow_path is null then raise exception 'shadow_image_missing'; end if;
     insert into public.rounds (room_id, game, shadow_round_id, prompt, answer_person_id, answer_name,
-                               shadow_path, photo_path, voice_path, time_limit, deadline)
+                               shadow_path, photo_path, voice_path, extra_photos, time_limit, deadline)
     values (r.id, 'shadow', s.id, 'เงานี้คือใคร?', s.person_id, s.name, s.shadow_path, s.photo_path,
-            s.voice_path, s.time_limit, now() + make_interval(secs => s.time_limit))
+            s.voice_path, coalesce(s.extra_photos, '[]'::jsonb), s.time_limit, now() + make_interval(secs => s.time_limit))
     returning * into rd;
   else
     raise exception 'invalid_game';
@@ -619,13 +624,14 @@ declare v_id uuid;
 begin
   perform public._require_admin();
   if nullif(p->>'id', '') is null then
-    insert into public.people (name, photo_path, shadow_path, voice_path, active, sort)
+    insert into public.people (name, photo_path, shadow_path, voice_path, extra_photos, active, sort)
     values (btrim(p->>'name'), nullif(p->>'photo_path', ''), nullif(p->>'shadow_path', ''), nullif(p->>'voice_path', ''),
-            coalesce((p->>'active')::boolean, true), coalesce((p->>'sort')::int, 0))
+            coalesce(p->'extra_photos', '[]'::jsonb), coalesce((p->>'active')::boolean, true), coalesce((p->>'sort')::int, 0))
     returning id into v_id;
   else
     update public.people set name = btrim(p->>'name'), photo_path = nullif(p->>'photo_path', ''),
            shadow_path = nullif(p->>'shadow_path', ''), voice_path = nullif(p->>'voice_path', ''),
+           extra_photos = coalesce(p->'extra_photos', extra_photos),
            active = coalesce((p->>'active')::boolean, true), sort = coalesce((p->>'sort')::int, 0)
      where id = (p->>'id')::uuid returning id into v_id;
     if v_id is null then raise exception 'not_found'; end if;

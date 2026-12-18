@@ -60,6 +60,9 @@ sql("insert into storage.objects(bucket_id,name) values ('media','people/a.png')
 print("== roster & content")
 names = [f"เพื่อน{i:02d}" for i in range(29)]
 people = [call(ADMIN, "admin_save_person", p=json.dumps({"name": n, "photo_path": f"people/{n}.png", "shadow_path": f"people/{n}-s.png", "voice_path": f"people/{n}.mp3"})) for n in names]
+for i in (0, 5):
+    call(ADMIN, "admin_save_person", p=json.dumps({"id": people[i], "name": names[i], "photo_path": f"people/{names[i]}.png", "shadow_path": f"people/{names[i]}-s.png", "voice_path": f"people/{names[i]}.mp3", "extra_photos": [f"people/extra-{i}-a.png", f"people/extra-{i}-b.png"]}))
+ok(len([x for x in call(ADMIN, "admin_list_people") if x["extra_photos"]]) == 2, "extra photos saved for 2 people")
 qs = call(ADMIN, "admin_list_questions"); ok(len(qs) == 8, "8 sample questions seeded")
 shadow = call(ADMIN, "admin_save_shadow", p=json.dumps({"person_id": people[5], "time_limit": 20}))
 
@@ -124,9 +127,11 @@ ok(t2["status"] == "shown" and t2["votes"] == 4 and sorted(p["id"] for p in t2["
 time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room)
 time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room); r = rv()
 ok(r["tiers"][2]["status"] == "countdown" and people[0] not in json.dumps(r), "rank 1 in countdown: identity still not sent")
+ok("extra-0" not in json.dumps(r), "rank-1 extra photos not sent before reveal")
 time.sleep(0.7); ok(call(ADMIN, "admin_reveal_next", p_code=room).get("ignored"), "host cannot skip past the rank-1 countdown")
 time.sleep(3.0); r = rv(); t1 = r["tiers"][2]
 ok(t1["status"] == "shown" and t1["votes"] == 6 and sorted(p["id"] for p in t1["people"]) == sorted([people[0], people[1]]), "after countdown: rank 1 = 2 tied people with 6 votes")
+ok(any(p["extra_photos"] == ["people/extra-0-a.png", "people/extra-0-b.png"] for p in t1["people"]), "after reveal: extra photos included")
 ok(not r["podium"], "podium not shown until host presses")
 time.sleep(0.7); call(ADMIN, "admin_reveal_next", p_code=room)
 ok(rv()["podium"] is True and rv()["step"] == 7, "final step: podium summary")
@@ -159,12 +164,14 @@ ok(st["round"]["reveal"]["status"] == "hidden" and "answer" not in st["round"]["
 call(ADMIN, "admin_reveal_next", p_code=room)
 st = call(players[0], "get_state", p_code=room)
 ok(st["round"]["reveal"]["status"] == "countdown" and "answer" not in st["round"]["reveal"] and st["me"]["score"] == 0, "countdown: still hidden, no points (no early leak)")
+ok("extra-5" not in json.dumps(st), "shadow extra photos not sent before reveal")
 time.sleep(3.2)
 res = []
 ts = [threading.Thread(target=lambda i=i: res.append(call(players[i], "get_state", p_code=room))) for i in range(25)]
 [t.start() for t in ts]; [t.join() for t in ts]
 st = call(players[0], "get_state", p_code=room); rv3 = st["round"]["reveal"]
 ok(rv3["status"] == "shown" and rv3["answer"]["id"] == people[5] and rv3["answer"]["name"] == "เพื่อน05", "reveal shows correct person")
+ok(len(rv3["answer"]["extra_photos"]) == 2, "shadow reveal includes extra photos")
 ok(rv3["correct_count"] == 10 and rv3["my_correct"] is True, "correct count = 10; player 0 marked correct")
 ok(call(players[15], "get_state", p_code=room)["round"]["reveal"]["my_correct"] is False, "wrong guess marked wrong")
 scores = call(ADMIN, "get_state", p_code=room)["admin"]["scores"]

@@ -81,12 +81,17 @@ async def main():
         await press(); await host.wait_for_selector('text=อันดับ 1 คือ…')
         await press(); await asyncio.sleep(0.9); await host.screenshot(path='shots/h7-countdown.png'); await phones[0].screenshot(path='shots/p6-countdown.png')
         assert 'บอส' not in (await host.inner_text('.flex-1.w-full')), 'leak during countdown'
-        await host.wait_for_selector('text=7 โหวต', timeout=8000); await asyncio.sleep(1.5); await host.screenshot(path='shots/h8-shown1.png')
+        await host.wait_for_selector('text=7 โหวต', timeout=8000); await asyncio.sleep(1.8); await host.screenshot(path='shots/h8-shown1.png')
+        n_polaroids = await host.locator('img.slap.object-cover').count()
+        assert n_polaroids == 3, n_polaroids
+        print('✓ rank-1 reveal shows 3 extra photos as polaroids + rotating main photo')
         await phones[0].wait_for_selector('text=นายติดอันดับ 1', timeout=8000); await phones[0].screenshot(path='shots/p7-mine1.png'); print('✓ rank 1 = บอส after countdown, synced to phones')
         assert 'คำถามถัดไป' not in await host.inner_text('body'), 'should wait for podium press'
         await asyncio.sleep(1); await press(); await host.wait_for_selector('button:has-text("คำถามถัดไป")'); await asyncio.sleep(1.2); await host.screenshot(path='shots/h9-podium.png')
         await phones[1].wait_for_selector('text=รอคำถามถัดไป', timeout=8000); await phones[1].screenshot(path='shots/p8-podium.png'); print('✓ final podium on host & phones')
         # ---------- GAME 2
+        import subprocess  # game 2 is random now: keep only บอส's shadow round enabled so the vote plan matches
+        subprocess.run(['psql','-h','/tmp','-p','54322','-U','postgres','-d','pg','-qc',"update shadow_rounds set enabled = (person_id = (select id from people where name='บอส'))"],check=True)
         await host.click('button:has-text("กลับหน้ารอ")'); await asyncio.sleep(1); await host.click('button:has-text("เกม 2: Who is this shadow?")')
         await phones[0].wait_for_selector('img[alt=shadow]', timeout=8000); await asyncio.sleep(0.5)
         await host.screenshot(path='shots/h10-shadow.png'); await phones[0].screenshot(path='shots/p9-shadow.png'); print('✓ shadow round on all screens')
@@ -101,7 +106,10 @@ async def main():
         await host.wait_for_selector('text=หมดเวลา! ใครกันนะ?', timeout=10000)
         await press(); await asyncio.sleep(0.8); await host.screenshot(path='shots/h11-shadow-cd.png')
         await host.wait_for_selector('text=ตอบถูก', timeout=8000); await asyncio.sleep(1.6); await host.screenshot(path='shots/h12-shadow-shown.png')
-        await phones[0].wait_for_selector('text=ถูกต้อง!', timeout=8000); await phones[0].screenshot(path='shots/p10-correct.png')
+        try: await phones[0].wait_for_selector('text=ถูกต้อง!', timeout=8000)
+        except Exception:
+            await phones[0].screenshot(path='shots/DEBUG-p0.png'); print('DEBUG body:', (await phones[0].inner_text('body'))[:300]); raise
+        await phones[0].screenshot(path='shots/p10-correct.png')
         await phones[2].wait_for_selector('text=ผิดจ้า', timeout=8000); await phones[2].screenshot(path='shots/p11-wrong.png')
         body=await host.inner_text('body'); assert '15' in body and '/ 29' in body, body[-300:]; print('✓ shadow reveal: 15/29 correct; phones show right/wrong')
         await host.click('button:has-text("ตารางคะแนน")'); await asyncio.sleep(1.5); await host.screenshot(path='shots/h13-leader.png'); await phones[0].screenshot(path='shots/p12-leader.png')

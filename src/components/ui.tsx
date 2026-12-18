@@ -176,3 +176,38 @@ export function Sticker({ cat, seed, size = 150, className = '', style, anim = '
     </svg>
   )
 }
+
+/* =================================================================
+   หลายรูปต่อคน: รูปหลักสลับไปเรื่อย ๆ + รูปเพิ่มเติมแปะกระจายแบบโพลารอยด์
+   ================================================================= */
+export function PhotoCycle({ name, urls, size, style, className = '', ms = 1500 }: {
+  name: string; urls: (string | null | undefined)[]; size: number | string; style?: CSSProperties; className?: string; ms?: number
+}) {
+  const list = urls.filter(Boolean) as string[]
+  const [i, setI] = useState(0)
+  useEffect(() => {
+    if (list.length < 2) return
+    const id = setInterval(() => setI((x) => (x + 1) % list.length), ms)
+    return () => clearInterval(id)
+  }, [list.length, ms])
+  return <Avatar key={i} name={name} url={list[i % Math.max(1, list.length)] ?? null} size={size} style={style} className={`${list.length > 1 ? 'pop-in' : ''} ${className}`} />
+}
+
+const SLOTS: CSSProperties[] = [
+  { left: '3%', top: '6%' }, { right: '3%', top: '5%' }, { left: '4%', bottom: '6%' },
+  { right: '4%', bottom: '8%' }, { left: '15%', top: '38%' }, { right: '15%', top: '40%' },
+]
+/** รูปเพิ่มเติมแปะรอบ ๆ จอ (ใส่ใน container ที่ position: relative) */
+export function PhotoScatter({ urls, seed, size = 'min(210px, 23vh)', delay = 0.35 }: { urls: (string | null | undefined)[]; seed: string; size?: string; delay?: number }) {
+  const list = (urls.filter(Boolean) as string[]).slice(0, SLOTS.length)
+  if (!list.length) return null
+  return (
+    <div className="absolute inset-0 pointer-events-none z-[5]">
+      {list.map((u, i) => (
+        <img key={u} src={u} draggable={false} className="absolute slap object-cover bg-white"
+          style={{ ...SLOTS[i], width: size, height: size, border: '8px solid #fff', borderBottomWidth: 26, outline: '3px solid #111',
+            boxShadow: '8px 8px 0 #111', ['--r' as any]: tilt(seed + i, 10), animationDelay: `${delay + i * 0.22}s` }} />
+      ))}
+    </div>
+  )
+}

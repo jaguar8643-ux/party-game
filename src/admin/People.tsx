@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { errMsg, rpc } from '../lib/api'
 import { mediaUrl, removeMedia, uploadMedia } from '../lib/media'
-import { Trash2, Upload } from 'lucide-react'
+import { ImagePlus, Trash2, Upload, X } from 'lucide-react'
 import { Avatar, Spinner } from '../components/ui'
 
-type Person = { id?: string; name: string; photo_path?: string | null; shadow_path?: string | null; voice_path?: string | null; active: boolean; sort: number }
+type Person = { id?: string; name: string; photo_path?: string | null; shadow_path?: string | null; voice_path?: string | null; extra_photos?: string[]; active: boolean; sort: number }
 type Slot = 'photo' | 'shadow' | 'voice'
 
 export default function PeopleTab({ notify }: { notify: (m: string) => void }) {
@@ -49,9 +49,11 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
   const [files, setFiles] = useState<Partial<Record<Slot, File>>>({})
   const [previews, setPreviews] = useState<Partial<Record<Slot, string>>>({})
   const [busy, setBusy] = useState(false)
+  const [extraFiles, setExtraFiles] = useState<{ file: File; url: string }[]>([])
+  const extraRef = useRef<HTMLInputElement>(null)
   useEffect(() => setP(person), [person])
   useEffect(() => () => Object.values(previews).forEach((u) => u && URL.revokeObjectURL(u)), [previews])
-  const dirty = JSON.stringify(p) !== JSON.stringify(person) || Object.keys(files).length > 0
+  const dirty = JSON.stringify(p) !== JSON.stringify(person) || Object.keys(files).length > 0 || extraFiles.length > 0
 
   const pick = (slot: Slot, f: File | Blob | null, name = 'shadow.png') => {
     if (!f) return
@@ -72,17 +74,22 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
     try {
       const next = { ...p }
       for (const slot of Object.keys(files) as Slot[]) (next as any)[`${slot}_path`] = await uploadMedia(files[slot]!, 'people')
+      const uploaded: string[] = []
+      for (const x of extraFiles) uploaded.push(await uploadMedia(x.file, 'people'))
+      next.extra_photos = [...(p.extra_photos ?? []), ...uploaded]
       await rpc('admin_save_person', { p: next })
       // ลบไฟล์เก่าที่ถูกแทนที่หรือถูกลบออก
       await removeMedia((['photo', 'shadow', 'voice'] as Slot[]).map((k) => (person as any)[`${k}_path`]).filter((old, i) => old && old !== (next as any)[`${(['photo', 'shadow', 'voice'] as Slot[])[i]}_path`]))
-      setFiles({}); setPreviews({}); notify(`บันทึก ${p.name} แล้ว`); await reload()
+      await removeMedia((person.extra_photos ?? []).filter((x) => !(next.extra_photos ?? []).includes(x)))
+      extraFiles.forEach((x) => URL.revokeObjectURL(x.url))
+      setFiles({}); setPreviews({}); setExtraFiles([]); notify(`บันทึก ${p.name} แล้ว`); await reload()
     } catch (e) { notify(errMsg(e)) } finally { setBusy(false) }
   }
   const del = async () => {
     if (!confirm(`ลบ ${person.name}? (โจทย์เงาของคนนี้จะถูกลบด้วย)`)) return
     try {
       await rpc('admin_delete_person', { p_id: person.id })
-      await removeMedia([person.photo_path, person.shadow_path, person.voice_path])
+      await removeMedia([person.photo_path, person.shadow_path, person.voice_path, ...(person.extra_photos ?? [])])
       await reload()
     } catch (e) { notify(errMsg(e)) }
   }
@@ -107,6 +114,36 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
         <MediaSlot title="รูปเงา (Silhouette)" kind="shadow" url={url('shadow')} onPick={(f) => pick('shadow', f)} onClear={() => clear('shadow')} name={p.name}
           extra={<button onClick={autoShadow} className="text-xs underline opacity-70 font-semibold" title="ใช้ได้ดีกับรูป PNG พื้นหลังใส">สร้างจากรูปโปรไฟล์</button>} />
         <MediaSlot title="เสียงประจำตัว" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={p.name} />
+      </div>
+      <div className="card-sm p-3 mt-3">
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <div className="text-sm font-bold flex-1">รูปเพิ่มเติม <span className="opacity-60 font-semibold">(ตอนเฉลยจะสลับโชว์กับรูปหลัก และแปะกระจายรอบจอ ใส่ได้สูงสุด 6 รูป)</span></div>
+          <button disabled={(p.extra_photos?.length ?? 0) + extraFiles.length >= 6} onClick={() => extraRef.current?.click()} className="btn btn-sun px-3 py-1.5 text-sm"><ImagePlus size={15} /> เพิ่มรูป</button>
+          <input ref={extraRef} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={(e) => {
+              const room = 6 - (p.extra_photos?.length ?? 0) - extraFiles.length
+              const add = Array.from(e.target.files ?? []).slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }))
+              setExtraFiles((x) => [...x, ...add]); e.target.value = ''
+            }} />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {!(p.extra_photos?.length) && !extraFiles.length && <div className="text-sm opacity-60 font-semibold">ยังไม่มี</div>}
+          {(p.extra_photos ?? []).map((x) => (
+            <div key={x} className="relative">
+              <img src={mediaUrl(x)!} className="w-20 h-20 object-cover border-[3px] border-black rounded-xl bg-white" />
+              <button title="ลบรูปนี้" onClick={() => setP({ ...p, extra_photos: (p.extra_photos ?? []).filter((y) => y !== x) })}
+                className="btn btn-hot absolute -top-2 -right-2 p-0.5"><X size={14} strokeWidth={3} /></button>
+            </div>
+          ))}
+          {extraFiles.map((x) => (
+            <div key={x.url} className="relative">
+              <img src={x.url} className="w-20 h-20 object-cover border-[3px] border-dashed border-black rounded-xl bg-white" />
+              <span className="absolute bottom-1 left-1 tag text-[10px] px-1">ใหม่</span>
+              <button title="เอาออก" onClick={() => { URL.revokeObjectURL(x.url); setExtraFiles((xs) => xs.filter((y) => y !== x)) }}
+                className="btn btn-hot absolute -top-2 -right-2 p-0.5"><X size={14} strokeWidth={3} /></button>
+            </div>
+          ))}
+        </div>
       </div>
       {dirty && <div className="text-xs text-[#d62828] font-bold mt-2">มีการแก้ไขที่ยังไม่บันทึก (ดูตัวอย่างได้ก่อนกดบันทึก)</div>}
     </div>

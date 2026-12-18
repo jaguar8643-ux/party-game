@@ -2,7 +2,7 @@
 export type Tier = {
   place: number; size: number; status: 'hidden' | 'tease' | 'countdown' | 'shown'
   tease_at?: string; show_at?: string; votes?: number
-  people?: { id: string; name: string; photo_path?: string; voice_path?: string }[]
+  people?: { id: string; name: string; photo_path?: string; voice_path?: string; extra_photos?: string[] }[]
 }
 
 /** ขั้นที่กำลังเฉลยอยู่ (อันล่าสุดที่ไม่ใช่ hidden) */

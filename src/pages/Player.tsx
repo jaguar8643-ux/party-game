@@ -8,7 +8,7 @@ import { mediaUrl } from '../lib/media'
 import { ensureImage, imagesReady } from '../lib/preload'
 import { currentTier, revealFinished, secsLeft, type Tier } from '../lib/reveal'
 import {
-  Avatar, ConnBanner, Marquee, PLACE_STYLE, PlaceBadge, Screen, Spinner, Sticker, StickerProvider, TimerRing, Toast, tilt, type Bg,
+  Avatar, ConnBanner, Marquee, PLACE_STYLE, PhotoCycle, PlaceBadge, Screen, Spinner, Sticker, StickerProvider, TimerRing, Toast, tilt, type Bg,
 } from '../components/ui'
 
 const vibrate = (p: number | number[]) => { try { navigator.vibrate?.(p) } catch { /* */ } }
@@ -277,7 +277,7 @@ function TierView({ tier, t, ready, myPerson, roundId }: { tier: Tier; t: number
       <div className="relative flex flex-wrap justify-center gap-4">
         {tier.people?.map((p, i) => (
           <div key={p.id} className="slap flex flex-col items-center gap-2" style={{ ['--r' as any]: tilt(p.id, 5), animationDelay: `${i * .12}s` }}>
-            <Avatar name={p.name} url={mediaUrl(p.photo_path)} size={tier.people!.length > 1 ? 120 : 170} />
+            <PhotoCycle name={p.name} urls={[mediaUrl(p.photo_path), ...(p.extra_photos ?? []).map((x) => mediaUrl(x))]} size={tier.people!.length > 1 ? 120 : 170} />
             <div className="card-sm px-3 py-1 text-2xl font-black italic">{p.name}</div>
           </div>
         ))}
@@ -329,7 +329,7 @@ function ShadowResult({ state }: any) {
   return (
     <Center>
       <div className="font-bold text-lg">เงานี้คือ…</div>
-      <div className="unshadow"><Avatar name={a.name} url={mediaUrl(a.photo_path)} size={170} /></div>
+      <div className="unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} size={170} ms={1700} /></div>
       <div className="shout shout-sun text-5xl stamp">{a.name}</div>
       {rv.my_correct === true && <div className="tag text-3xl stamp flex items-center gap-2" style={{ background: '#111' }}><Check strokeWidth={4} /> ถูกต้อง!</div>}
       {rv.my_correct === false && <div className="tag text-3xl stamp flex items-center gap-2"><X strokeWidth={4} /> ผิดจ้า</div>}

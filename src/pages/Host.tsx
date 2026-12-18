@@ -5,7 +5,7 @@ import { Check, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { ControlPanel, useHostActions } from '../components/ControlPanel'
 import {
-  Avatar, ConnBanner, Marquee, PLACE_STYLE, PlaceBadge, Screen, Spinner, Sticker, StickerProvider, TimerRing, Toast, celebrate, tilt, type Bg,
+  Avatar, ConnBanner, Marquee, PLACE_STYLE, PhotoCycle, PhotoScatter, PlaceBadge, Screen, Spinner, Sticker, StickerProvider, TimerRing, Toast, celebrate, tilt, type Bg,
 } from '../components/ui'
 import { errMsg, rpc } from '../lib/api'
 import { mediaUrl } from '../lib/media'
@@ -85,7 +85,7 @@ function HostScreen({ code }: { code: string }) {
   const mediaKey = JSON.stringify(state?.admin?.media ?? [])
   useEffect(() => {
     const media: any[] = state?.admin?.media ?? []
-    media.forEach((m) => ensureImage(mediaUrl(m.photo_path)))
+    media.forEach((m) => { ensureImage(mediaUrl(m.photo_path)); (m.extra_photos ?? []).forEach((x: string) => ensureImage(mediaUrl(x))) })
     sound.preload(media.map((m) => mediaUrl(m.voice_path)))
   }, [mediaKey])
   useEffect(() => { Object.values(state?.stickers ?? {}).flat().forEach((p: any) => ensureImage(mediaUrl(p))) }, [state?.stickers])
@@ -385,9 +385,11 @@ function TierStage({ tier, t, seed }: { tier: Tier; t: number; seed: string }) {
     )
   }
   const big = tier.place === 1
+  const extras = (tier.people ?? []).flatMap((p) => (p.extra_photos ?? []).map((x) => mediaUrl(x)))
   return (
     <>
       <div className={`sunburst ${big ? 'fast' : ''}`} style={{ ['--c1' as any]: st.burst[0], ['--c2' as any]: st.burst[1] }} />
+      <PhotoScatter urls={extras} seed={seed} />
       <div className="relative flex flex-col items-center gap-5">
         <div className="flex items-center gap-3 stamp" style={{ ['--r' as any]: '-3deg' }}>
           <PlaceBadge place={tier.place} size={110} /><span className={`shout ${st.shout} text-8xl`}>{st.label}</span>
@@ -395,14 +397,14 @@ function TierStage({ tier, t, seed }: { tier: Tier; t: number; seed: string }) {
         <div className="flex gap-10 flex-wrap justify-center">
           {tier.people?.map((p, i) => (
             <div key={p.id} className="flex flex-col items-center gap-4 slap" style={{ ['--r' as any]: tilt(p.id, 5), animationDelay: `${i * 0.12}s` }}>
-              <Avatar name={p.name} url={mediaUrl(p.photo_path)} size={card} style={{ borderWidth: 6, boxShadow: '10px 10px 0 #111', borderRadius: 26 }} />
+              <PhotoCycle name={p.name} urls={[mediaUrl(p.photo_path), ...(p.extra_photos ?? []).map((x) => mediaUrl(x))]} size={card} style={{ borderWidth: 6, boxShadow: '10px 10px 0 #111', borderRadius: 26 }} />
               <div className="card-sm px-5 py-1 text-[min(3.6rem,7vh)] font-black italic leading-tight">{p.name}</div>
             </div>
           ))}
         </div>
         <div className="tag text-4xl stamp" style={{ animationDelay: '.35s' }}>{tier.votes} โหวต</div>
-        <Sticker cat="win" seed={seed + 'w1'} size={200} className="absolute -left-64 top-6" />
-        <Sticker cat="win" seed={seed + 'w2'} size={180} className="absolute -right-60 bottom-10" style={{ animationDelay: '.2s' }} />
+        {extras.length < 3 && <Sticker cat="win" seed={seed + 'w1'} size={200} className="absolute -left-64 top-6" />}
+        {extras.length < 2 && <Sticker cat="win" seed={seed + 'w2'} size={180} className="absolute -right-60 bottom-10" style={{ animationDelay: '.2s' }} />}
       </div>
     </>
   )
@@ -446,11 +448,14 @@ function ShadowReveal({ state, t, ready }: any) {
       <div className="h-full flex flex-col items-center justify-center gap-5 relative">
         <div className="sunburst fast" />
         <div className="relative tag text-3xl">เงานี้คือ…</div>
-        <div className="relative unshadow"><Avatar name={a.name} url={mediaUrl(a.photo_path)} size="min(380px, 40vh)" style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
+        <PhotoScatter urls={(a.extra_photos ?? []).map((x: string) => mediaUrl(x))} seed={r.id} delay={1.1} />
+        <div className="relative unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(380px, 40vh)" style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
         <div className="relative shout shout-sun text-[min(7rem,12vh)] stamp" style={{ animationDelay: '.45s' }}>{a.name}</div>
         <div className="relative chip text-3xl pop-in" style={{ animationDelay: '.8s' }}><Check strokeWidth={4} /> ตอบถูก {rv.correct_count} / {rv.total_votes} คน</div>
-        <Sticker cat="win" seed={r.id + 's1'} size={210} className="absolute left-14 top-16" />
-        <Sticker cat="win" seed={r.id + 's2'} size={190} className="absolute right-14 bottom-16" style={{ animationDelay: '.25s' }} />
+        {!(a.extra_photos?.length) && <>
+          <Sticker cat="win" seed={r.id + 's1'} size={210} className="absolute left-14 top-16" />
+          <Sticker cat="win" seed={r.id + 's2'} size={190} className="absolute right-14 bottom-16" style={{ animationDelay: '.25s' }} />
+        </>}
       </div>
     )
   }

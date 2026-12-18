@@ -16,6 +16,7 @@ export function useContent() {
   const load = useCallback(async () => {
     const [q, s] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_shadows')])
     setQ(q); setS(s)
+    return { questions: q as any[], shadows: s as any[] }
   }, [])
   useEffect(() => { void load().catch(() => {}) }, [load])
   return { questions, shadows, reload: load }
@@ -30,15 +31,18 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
     try { await rpc(fn, { p_code: code, ...args }); await refresh() } catch (e) { onError(errMsg(e)) } finally { setBusy(false) }
   }, [code, refresh, onError])
 
-  const nextItem = useCallback((game: 'most' | 'shadow') => {
+  const nextItem = useCallback((game: 'most' | 'shadow', fresh?: { questions: any[]; shadows: any[] }) => {
     const played: string[] = game === 'most' ? state?.admin?.played_questions ?? [] : state?.admin?.played_shadows ?? []
-    const list = (game === 'most' ? content.questions : content.shadows).filter((x) => x.enabled && (game === 'most' || x.shadow_path))
-    return list.find((x) => !played.includes(x.id)) ?? null
+    const src = fresh ?? content
+    const list = (game === 'most' ? src.questions : src.shadows).filter((x) => x.enabled && (game === 'most' || x.shadow_path))
+    // สุ่มจากข้อที่ยังไม่เคยเล่นในห้องนี้ → ไม่ซ้ำ และเดาลำดับไม่ได้
+    const left = list.filter((x) => !played.includes(x.id))
+    return left.length ? left[Math.floor(Math.random() * left.length)] : null
   }, [state, content.questions, content.shadows])
 
   const startNext = useCallback(async (game: 'most' | 'shadow') => {
-    await content.reload().catch(() => {})
-    const item = nextItem(game)
+    const fresh = await content.reload().catch(() => undefined)   // ใช้รายการล่าสุดเสมอ (เผื่อเพิ่งเปิด/ปิดคำถามในหลังบ้าน)
+    const item = nextItem(game, fresh)
     if (!item) { onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'เล่นโจทย์เงาครบแล้ว หรือยังไม่มีรูปเงา'); return }
     await run('admin_start_round', { p_game: game, p_item: item.id })
   }, [content, nextItem, run, onError])
