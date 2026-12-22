@@ -47,23 +47,47 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
     await run('admin_start_round', { p_game: game, p_item: item.id, p_elim: game === 'most' && elim })
   }, [content, nextItem, run, onError])
 
+  // ปิดโหวตเลือกโหมด แล้วเริ่มเกม 1 ตามเสียงข้างมาก (เสมอ → tie=true ให้ Host เลือกเอง)
+  const [tie, setTie] = useState(false)
+  const modeUntil = state?.mode_vote?.until
+  useEffect(() => { setTie(false) }, [modeUntil])
+  const finishMode = useCallback(async (force?: boolean) => {
+    setBusy(true)
+    try {
+      let item: string | undefined = state?.mode_vote?.item ?? undefined
+      if (!item) {
+        const fresh = await content.reload().catch(() => undefined)
+        item = nextItem('most', fresh)?.id
+        if (!item) { onError('เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)'); return }
+      }
+      await rpc('admin_finish_mode_vote', { p_code: code, p_item: item, ...(force == null ? {} : { p_force: force }) })
+      setTie(false)
+      await refresh()
+    } catch (e) {
+      if (String((e as any)?.message ?? '').includes('mode_tie')) setTie(true)
+      else onError(errMsg(e))
+    } finally { setBusy(false) }
+  }, [state, content, nextItem, code, refresh, onError])
+
   const phase = state?.room?.phase
   const round = state?.round
   const rv = round?.reveal
   let primary: { label: string; act: () => void } | null = null
-  if (phase === 'ended') primary = { label: 'เปิดห้องเล่นต่อ', act: () => run('admin_reopen_room', { p_reset_scores: false }) }
+  if (phase === 'lobby' && state?.mode_vote) primary = tie ? null : { label: 'ปิดโหวต เริ่มเกม 1', act: () => void finishMode() }
+  else if (phase === 'ended') primary = { label: 'เปิดห้องเล่นต่อ', act: () => run('admin_reopen_room', { p_reset_scores: false }) }
   else if (phase === 'voting') primary = { label: 'ปิดโหวต', act: () => run('admin_close_round') }
   else if (phase === 'closed' || phase === 'revealing') {
     const lbl = nextRevealLabel(rv)
     if (lbl) primary = { label: lbl, act: () => run('admin_reveal_next') }
     else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? 'โจทย์เงาถัดไป' : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most', !!round?.elim) }
   }
-  return { busy, run, primary, startNext, nextItem, content }
+  return { busy, run, primary, startNext, nextItem, content, finishMode, tie }
 }
 
 /** showAnswers=false บนจอโปรเจกเตอร์ เพื่อไม่ให้เฉลยโจทย์เงาหลุดขึ้นจอ */
 export function ControlPanel({ state, code, actions, showAnswers = false, collapsible = false, onDeleted }: any) {
-  const { busy, run, primary, startNext, content } = actions as ReturnType<typeof useHostActions>
+  const { busy, run, primary, startNext, content, finishMode, tie } = actions as ReturnType<typeof useHostActions>
+  const modeVote = state.mode_vote
   const [tab, setTab] = useState<'most' | 'shadow' | 'players' | 'room'>('most')
   const [open, setOpen] = useState(!collapsible)
   const [max, setMax] = useState<number>(state.room.max_players)
@@ -76,35 +100,8 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
   const onlineCount = state.players.filter((p: any) => p.online).length
   const b = 'btn px-3 py-2 text-sm'
   const confirmRun = (msg: string, fn: string, args = {}) => { if (confirm(msg)) void run(fn, args) }
-  // เลือกโหมดเกม 1 ก่อนเริ่ม: null = ปิดอยู่, { item } = เปิดหน้าต่าง (item ว่าง = สุ่มข้อ)
-  const [modePick, setModePick] = useState<{ item?: string } | null>(null)
-  const startMost = (elim: boolean) => {
-    const item = modePick?.item
-    setModePick(null)
-    if (item) void run('admin_start_round', { p_game: 'most', p_item: item, p_elim: elim })
-    else void startNext('most', elim)
-  }
-
   return (
     <div className="space-y-3 text-left">
-      {modePick && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-4" onClick={() => setModePick(null)}>
-          <div className="card w-full max-w-2xl p-6 space-y-4 pop-in" style={{ background: '#fff' }} onClick={(e) => e.stopPropagation()}>
-            <div className="text-2xl font-extrabold text-center">เกม 1 จะเล่นแบบไหน?</div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <button disabled={busy} onClick={() => startMost(false)} className="btn btn-sun p-5 flex-col gap-1 text-left items-start">
-                <span className="text-xl font-extrabold">โหวตได้ทุกคน</span>
-                <span className="text-sm font-semibold opacity-80">คนที่ชนะไปแล้ว ยังโดนโหวตได้อีกเรื่อยๆ</span>
-              </button>
-              <button disabled={busy} onClick={() => startMost(true)} className="btn btn-bubble p-5 flex-col gap-1 text-left items-start">
-                <span className="text-xl font-extrabold">ชนะแล้วหายไป</span>
-                <span className="text-sm font-semibold opacity-80">คนที่ได้อันดับ 1 จะโหวตซ้ำไม่ได้ในข้อต่อๆ ไป</span>
-              </button>
-            </div>
-            <button onClick={() => setModePick(null)} className="btn w-full py-2">ยกเลิก</button>
-          </div>
-        </div>
-      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="tag">ห้อง {code}</span>
         <span className="chip text-sm">{PHASE_TH[phase] ?? phase}</span>
@@ -114,8 +111,16 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
 
       <div className="flex flex-wrap gap-2 items-center">
         {primary && <button disabled={busy} onClick={primary.act} className="btn btn-hot px-5 py-2 text-base">{primary.label} <span className="text-xs opacity-75 font-semibold">[Space]</span></button>}
-        {(phase === 'lobby' || phase === 'leaderboard') && <>
-          <button disabled={busy} onClick={() => setModePick({})} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
+        {modeVote && <>
+          {tie && <>
+            <span className="tag" style={{ background: '#ff7ac6', color: '#111' }}>โหวตเสมอ! เลือกเอง:</span>
+            <button disabled={busy} onClick={() => void finishMode(false)} className={`${b} btn-sun`}>โหวตได้ทุกคน</button>
+            <button disabled={busy} onClick={() => void finishMode(true)} className={`${b} btn-bubble`}>ชนะแล้วหายไป</button>
+          </>}
+          <button disabled={busy} onClick={() => run('admin_cancel_mode_vote')} className={b}>ยกเลิกโหวตโหมด</button>
+        </>}
+        {!modeVote && (phase === 'lobby' || phase === 'leaderboard') && <>
+          <button disabled={busy} onClick={() => run('admin_start_mode_vote')} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
           <button disabled={busy} onClick={() => startNext('shadow')} className={`${b} btn-sky`}><Play size={16} /> เกม 2: Who is this shadow?</button>
         </>}
         {phase === 'ended' && <button disabled={busy} onClick={() => confirmRun('เปิดห้องใหม่และรีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reopen_room', { p_reset_scores: true })} className={b}><RotateCcw size={16} /> เล่นใหม่ (รีเซ็ตคะแนน)</button>}
@@ -148,7 +153,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
               <div key={q.id} className={`card-sm flex items-center gap-2 px-3 py-1.5 ${q.enabled ? '' : 'opacity-50'}`} style={{ boxShadow: '2px 2px 0 #111' }}>
                 <span className="w-16 text-xs font-bold">{played.has(q.id) ? 'เล่นแล้ว' : ''}</span>
                 <span className="flex-1 text-sm font-semibold">{q.text} <span className="opacity-60">· {q.time_limit} วิ{q.enabled ? '' : ' · ปิดใช้งาน'}</span></span>
-                <button disabled={busy} onClick={() => setModePick({ item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
+                <button disabled={busy} onClick={() => run('admin_start_mode_vote', { p_item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
               </div>
             )))}
           {tab === 'shadow' && (content.shadows.length === 0

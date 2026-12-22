@@ -57,8 +57,18 @@ async def main():
         await host.wait_for_selector('text=29/29', timeout=8000); print('✓ host lobby shows 29 players')
         await host.screenshot(path='shots/h1-lobby.png')
         # ---------- GAME 1
-        await host.click('button:has-text("เกม 1: Who is the most?")'); await host.click('button:has-text("โหวตได้ทุกคน")')
-        await phones[0].wait_for_selector('text=ตัวเอง', timeout=6000); print('✓ phones switched to voting together')
+        async def mode_vote(opt, shots=False):
+            await host.click('button:has-text("เกม 1: Who is the most?")')
+            for pg in phones:
+                await pg.wait_for_selector('text=เกม 1 อยากเล่นแบบไหน?', timeout=8000)
+            if shots: await asyncio.sleep(0.5); await phones[0].screenshot(path='shots/p0-mode.png')
+            for pg in phones:
+                await pg.click(f'button:has-text("{opt}")'); await pg.wait_for_selector('text=โหวตแล้ว!', timeout=8000)
+            await host.wait_for_selector(f'text=โหวตแล้ว {len(phones)} /', timeout=8000)
+            if shots: await asyncio.sleep(0.6); await host.screenshot(path='shots/h0-mode.png'); await phones[0].screenshot(path='shots/p0-mode-voted.png')
+            await host.keyboard.press('Space')
+        await mode_vote('โหวตได้ทุกคน', shots=True)
+        await phones[0].wait_for_selector('text=ตัวเอง', timeout=8000); print('✓ phones switched to voting together')
         await asyncio.sleep(0.6); await host.screenshot(path='shots/h2-voting.png'); await phones[0].screenshot(path='shots/p2-vote.png')
         async def ui_vote(pg, target):
             await pg.click(f'#root button:text-is("{target}")'); await pg.click('button:has-text("ยืนยัน!")'); await pg.wait_for_selector('text=โหวตแล้ว!')
@@ -94,7 +104,7 @@ async def main():
         await phones[1].wait_for_selector('text=รอคำถามถัดไป', timeout=8000); await phones[1].screenshot(path='shots/p8-podium.png'); print('✓ final podium on host & phones')
         # ---------- GAME 1: elimination mode
         await host.click('button:has-text("กลับหน้ารอ")'); await asyncio.sleep(1)
-        await host.click('button:has-text("เกม 1: Who is the most?")'); await host.click('button:has-text("ชนะแล้วหายไป")')
+        await mode_vote('ชนะแล้วหายไป')
         await phones[1].wait_for_selector('text=โหมดตัดคนชนะ', timeout=8000)
         for _ in range(20):
             if all(x.state and x.state.get('round') and x.state['round'].get('elim') and not x.state['round']['closed'] for x in bots): break
@@ -166,7 +176,7 @@ async def main():
         await phones[0].wait_for_selector('text=ออกไปหน้าแรก', timeout=8000); await phones[0].screenshot(path='shots/p13-ended.png', full_page=True); await host.screenshot(path='shots/h14-ended.png')
         await host.click('button:has-text("เปิดห้องเล่นต่อ")'); await host.wait_for_selector('text=รหัสห้อง', timeout=8000)
         await phones[0].wait_for_selector('text=เข้าห้องแล้ว', timeout=8000)
-        await host.click('button:has-text("เกม 1: Who is the most?")'); await host.click('button:has-text("โหวตได้ทุกคน")'); await phones[0].wait_for_selector('text=ตัวเอง', timeout=8000)
+        await mode_vote('โหวตได้ทุกคน'); await phones[0].wait_for_selector('text=ตัวเอง', timeout=8000)
         print('✓ ended game -> "เปิดห้องเล่นต่อ" -> phones back in lobby automatically -> new round plays')
         # session-loss recovery: corrupt the phone's access token (as if it expired and refresh failed to apply)
         before = await phones[2].evaluate("JSON.parse(localStorage.getItem('partygame-auth')).user.id")

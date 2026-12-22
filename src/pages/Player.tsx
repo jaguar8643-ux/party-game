@@ -137,6 +137,7 @@ function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () =
 function inGame(state: any, code: string, refresh: () => Promise<void>, t: number, onError: (m: string) => void): { bg: Bg; node: React.ReactNode } {
   const { room, round, me } = state
   if (room.phase === 'leaderboard') return { bg: 'cream', node: <Leader state={state} /> }
+  if (room.phase === 'lobby' && state.mode_vote) return { bg: 'bubble', node: <ModeVoteScreen state={state} code={code} t={t} refresh={refresh} onError={onError} /> }
   if (room.phase === 'lobby' || !round) return { bg: 'sky', node: <Lobby state={state} code={code} refresh={refresh} onError={onError} /> }
 
   if (room.phase === 'voting' && !round.closed) {
@@ -158,6 +159,43 @@ function inGame(state: any, code: string, refresh: () => Promise<void>, t: numbe
   }
   if (round.game === 'shadow') return shadowReveal(state, t)
   return mostReveal(state, t, me)
+}
+
+function ModeVoteScreen({ state, code, t, refresh, onError }: any) {
+  const mv = state.mode_vote
+  const [busy, setBusy] = useState(false)
+  const left = secsLeft(mv.until, t)
+  const send = async (elim: boolean) => {
+    setBusy(true)
+    try { await rpc('submit_mode_vote', { p_code: code, p_elim: elim }); vibrate([40, 40, 80]) } catch (e) { onError(errMsg(e)) }
+    setBusy(false); await refresh()
+  }
+  if (mv.mine != null) return (
+    <Center>
+      <TimerRing left={left} total={15} size={100} />
+      <h2 className="shout text-5xl">โหวตแล้ว!</h2>
+      <div className="card-sm px-4 py-2 font-bold">นายเลือก <span className="tag ml-1">{mv.mine ? 'ชนะแล้วหายไป' : 'โหวตได้ทุกคน'}</span></div>
+      <p className="font-semibold">รอเพื่อนโหวตแป๊บนึง · ดูจอใหญ่ได้เลย</p>
+    </Center>
+  )
+  if (left <= 0) return <Center><h2 className="shout text-5xl">หมดเวลา!</h2><p className="font-bold">รอ Host เริ่มเกม</p></Center>
+  return (
+    <div className="min-h-[100dvh] flex flex-col gap-4 p-5 max-w-xl mx-auto justify-center">
+      <div className="flex items-center gap-3">
+        <TimerRing left={left} total={15} size={80} />
+        <div className="card flex-1 px-4 py-3 text-2xl font-extrabold leading-snug">เกม 1 อยากเล่นแบบไหน?</div>
+      </div>
+      <button disabled={busy} onClick={() => send(false)} className="btn btn-sun p-6 flex-col items-start text-left gap-1">
+        <span className="text-3xl font-black">โหวตได้ทุกคน</span>
+        <span className="text-base font-semibold opacity-80">คนที่ชนะไปแล้ว ยังโดนโหวตได้อีกเรื่อยๆ</span>
+      </button>
+      <button disabled={busy} onClick={() => send(true)} className="btn btn-bubble p-6 flex-col items-start text-left gap-1">
+        <span className="text-3xl font-black">ชนะแล้วหายไป</span>
+        <span className="text-base font-semibold opacity-80">ได้อันดับ 1 แล้ว จะโหวตซ้ำไม่ได้ในข้อต่อๆ ไป</span>
+      </button>
+      <p className="text-center font-bold">โหวตได้ครั้งเดียว เสียงข้างมากชนะ</p>
+    </div>
+  )
 }
 
 function Lobby({ state, code, refresh, onError }: any) {

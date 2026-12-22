@@ -155,6 +155,16 @@ alter table public.rooms         enable row level security;
 alter table public.rounds        enable row level security;
 alter table public.room_players  enable row level security;
 alter table public.votes         enable row level security;
+-- โหวตเลือกโหมดเกม 1 (ผู้เล่นเป็นคนเลือก)
+alter table public.rooms add column if not exists mode_vote_until timestamptz;   -- null = ไม่มีโหวตโหมดค้างอยู่
+alter table public.rooms add column if not exists mode_vote_item  uuid;          -- คำถามที่แอดมินเลือกไว้ (ว่าง = สุ่ม)
+create table if not exists public.mode_votes (
+  room_id   uuid not null references public.rooms(id) on delete cascade,
+  player_id uuid not null references public.room_players(id) on delete cascade,
+  elim      boolean not null,
+  primary key (room_id, player_id)
+);
+alter table public.mode_votes    enable row level security;
 alter table public.room_signals  enable row level security;
 
 drop policy if exists "signals readable" on public.room_signals;
@@ -344,6 +354,12 @@ begin
                   order by p.sort, p.name), '[]'::jsonb)
                from public.people p where p.active),
     'round', v_round,
+    'mode_vote', case when r.mode_vote_until is null or r.phase <> 'lobby' then null else jsonb_build_object(
+       'until', r.mode_vote_until,
+       'normal', (select count(*) from public.mode_votes where room_id = r.id and not elim),
+       'elim',   (select count(*) from public.mode_votes where room_id = r.id and elim),
+       'mine',   (select mv.elim from public.mode_votes mv where mv.room_id = r.id and mv.player_id = me.id),
+       'item',   case when public.is_admin() then r.mode_vote_item end) end,
     'stickers', (select stickers from public.settings where id = 1),
     'leaderboard', case when r.phase in ('leaderboard', 'ended') then
        (select coalesce(jsonb_agg(jsonb_build_object('name', display_name, 'score', score) order by score desc, display_name), '[]'::jsonb)
@@ -450,6 +466,23 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- ผู้เล่นโหวตเลือกโหมดเกม 1 (โหวตได้ครั้งเดียว เปลี่ยนไม่ได้)
+create or replace function public.submit_mode_vote(p_code text, p_elim boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms; me public.room_players;
+begin
+  r := public._find_room(p_code);
+  select * into me from public.room_players where room_id = r.id and user_id = auth.uid();
+  if me.id is null then raise exception 'not_joined'; end if;
+  if p_elim is null then raise exception 'invalid_choice'; end if;
+  if r.mode_vote_until is null or r.phase <> 'lobby' then raise exception 'voting_closed'; end if;
+  if now() > r.mode_vote_until + interval '2 seconds' then raise exception 'time_up'; end if;
+  insert into public.mode_votes (room_id, player_id, elim) values (r.id, me.id, p_elim) on conflict do nothing;
+  if not found then raise exception 'already_voted'; end if;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- =====================================================================
 --  ฟังก์ชันควบคุมเกม (แอดมินเท่านั้น)
 -- =====================================================================
@@ -535,7 +568,7 @@ begin
   else
     raise exception 'invalid_game';
   end if;
-  update public.rooms set phase = 'voting', current_round_id = rd.id where id = r.id;
+  update public.rooms set phase = 'voting', current_round_id = rd.id, mode_vote_until = null, mode_vote_item = null where id = r.id;
   perform public._bump(r.id);
   return jsonb_build_object('ok', true, 'round_id', rd.id);
 end $$;
@@ -620,7 +653,7 @@ begin
   r := public._find_room(p_code, true);
   update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
    where id = r.current_round_id and closed_at is null;
-  update public.rooms set phase = p_phase, current_round_id = null where id = r.id;
+  update public.rooms set phase = p_phase, current_round_id = null, mode_vote_until = null, mode_vote_item = null where id = r.id;
   perform public._bump(r.id);
   return jsonb_build_object('ok', true);
 end $$;
@@ -836,6 +869,59 @@ end $$;
 --  สิทธิ์การเข้าถึง
 -- =====================================================================
 revoke all on all tables in schema public from anon, authenticated;
+-- เปิดให้ผู้เล่นโหวตเลือกโหมดเกม 1
+create or replace function public.admin_start_mode_vote(p_code text, p_item uuid default null, p_seconds int default 15) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  if p_item is not null and not exists (select 1 from public.questions where id = p_item) then raise exception 'question_not_found'; end if;
+  update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
+   where id = r.current_round_id and closed_at is null;
+  delete from public.mode_votes where room_id = r.id;
+  update public.rooms set phase = 'lobby', current_round_id = null,
+         mode_vote_until = now() + make_interval(secs => greatest(5, least(coalesce(p_seconds, 15), 60))),
+         mode_vote_item = p_item
+   where id = r.id;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ปิดโหวตโหมด แล้วเริ่มเกม 1 ตามเสียงข้างมาก
+-- เสมอ (รวมถึงไม่มีใครโหวต) → แจ้ง mode_tie ให้ Host เลือกเองผ่าน p_force
+create or replace function public.admin_finish_mode_vote(p_code text, p_item uuid default null, p_force boolean default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms; v_n int; v_e int; v_elim boolean; v_item uuid;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  if r.mode_vote_until is null or r.phase <> 'lobby' then raise exception 'no_mode_vote'; end if;
+  select count(*) filter (where not elim), count(*) filter (where elim) into v_n, v_e
+    from public.mode_votes where room_id = r.id;
+  if p_force is not null then v_elim := p_force;
+  elsif v_e > v_n then v_elim := true;
+  elsif v_n > v_e then v_elim := false;
+  else raise exception 'mode_tie';
+  end if;
+  v_item := coalesce(r.mode_vote_item, p_item);
+  if v_item is null then raise exception 'question_not_found'; end if;
+  perform public.admin_start_round(p_code, 'most', v_item, v_elim);
+  return jsonb_build_object('ok', true, 'elim', v_elim, 'normal', v_n, 'elim_votes', v_e);
+end $$;
+
+create or replace function public.admin_cancel_mode_vote(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  update public.rooms set mode_vote_until = null, mode_vote_item = null where id = r.id;
+  delete from public.mode_votes where room_id = r.id;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
 grant select on public.room_signals to authenticated;
 
 do $$

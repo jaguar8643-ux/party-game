@@ -113,6 +113,20 @@ function HostScreen({ code }: { code: string }) {
     }
   })
 
+  // ปิดโหวตเลือกโหมดอัตโนมัติเมื่อหมดเวลา หรือทุกคนที่ออนไลน์โหวตครบ
+  const finishingMode = useRef<string>('')
+  useEffect(() => {
+    const mv = state?.mode_vote
+    if (!mv || state.room.phase !== 'lobby') return
+    const onlineN = state.players.filter((p: any) => p.online).length
+    const timeUp = secsLeft(mv.until, now()) <= 0
+    const allIn = onlineN > 0 && mv.normal + mv.elim >= onlineN
+    if ((timeUp || allIn) && finishingMode.current !== mv.until) {
+      finishingMode.current = mv.until
+      setTimeout(() => { void actions.finishMode() }, allIn && !timeUp ? 1200 : 300)
+    }
+  })
+
   // คีย์ลัด: Space/→ = ปุ่มหลัก, H = ซ่อนแผง, F = เต็มจอ, M = เปิดเสียง
   const primaryRef = useRef(actions.primary)
   primaryRef.current = actions.primary
@@ -242,6 +256,7 @@ function stage(state: any, code: string, t: number, kick: (p: any) => void): { b
   const { room, round } = state
   if (room.phase === 'ended') return { bg: 'cream', node: <Leaderboard state={state} ended />, marquee: 'จบเกมแล้ว  ขอบคุณทุกคน' }
   if (room.phase === 'leaderboard') return { bg: 'lime', node: <Leaderboard state={state} />, marquee: 'ตารางคะแนน  LEADERBOARD' }
+  if (room.phase === 'lobby' && state.mode_vote) return { bg: 'bubble', node: <ModeVote state={state} t={t} />, marquee: 'เกม 1 จะเล่นแบบไหน  โหวตบนมือถือเลย' }
   if (room.phase === 'lobby' || !round) return { bg: 'sun', node: <Lobby state={state} code={code} kick={kick} />, marquee: `สแกน QR เข้าเกม  รหัสห้อง ${code}  PARTY GAME` }
   if (room.phase === 'voting') return { bg: round.game === 'shadow' ? 'sky' : 'hot', node: <Voting state={state} t={t} />, marquee: round.game === 'shadow' ? 'WHO IS THIS SHADOW?  เงานี้คือใคร' : 'WHO IS THE MOST?  โหวตเลย' }
   if (round.game === 'shadow') {
@@ -335,6 +350,41 @@ function Voting({ state, t }: any) {
           </span>
         ))}
       </div>
+    </div>
+  )
+}
+
+function ModeVote({ state, t }: any) {
+  const mv = state.mode_vote
+  const left = secsLeft(mv.until, t)
+  const total = mv.normal + mv.elim
+  const onlineN = state.players.filter((p: any) => p.online).length
+  const tie = left <= 0 && mv.normal === mv.elim
+  const opts = [
+    { title: 'โหวตได้ทุกคน', sub: 'คนที่ชนะแล้ว ยังโดนโหวตได้อีก', n: mv.normal, color: '#ffd23f' },
+    { title: 'ชนะแล้วหายไป', sub: 'ได้อันดับ 1 แล้ว โหวตซ้ำไม่ได้', n: mv.elim, color: '#ff7ac6' },
+  ]
+  return (
+    <div className="h-full flex flex-col items-center justify-center px-10 py-6 gap-8 relative">
+      <div className="absolute left-8 top-6"><TimerRing left={left} total={15} size={130} /></div>
+      <div className="card px-10 py-6 pop-in" style={{ ['--r' as any]: '-1.5deg' }}>
+        <div className="text-[clamp(2.5rem,5vw,5rem)] font-black italic text-center leading-tight">เกม 1 จะเล่นแบบไหน?</div>
+      </div>
+      <div className="grid grid-cols-2 gap-8 w-full max-w-[80vw]">
+        {opts.map((o, i) => (
+          <div key={i} className="card p-6 flex flex-col gap-3" style={{ background: o.color, ['--r' as any]: i ? '1.5deg' : '-1.5deg', transform: `rotate(${i ? 1.5 : -1.5}deg)` }}>
+            <div className="text-5xl font-black">{o.title}</div>
+            <div className="text-2xl font-bold opacity-80">{o.sub}</div>
+            <div className="h-8 rounded-full border-4 border-black bg-white overflow-hidden">
+              <div className="h-full bg-black transition-all duration-500" style={{ width: `${total ? (o.n / total) * 100 : 0}%` }} />
+            </div>
+            <div className="text-4xl font-black">{o.n} โหวต</div>
+          </div>
+        ))}
+      </div>
+      {tie
+        ? <div className="tag text-4xl stamp" style={{ background: '#ff4d4d' }}>เสมอกัน! Host เลือกให้</div>
+        : <div className="tag text-3xl">โหวตแล้ว {total} / {onlineN} คน</div>}
     </div>
   )
 }
