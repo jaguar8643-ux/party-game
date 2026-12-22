@@ -385,7 +385,7 @@ function ShadowResult({ state }: any) {
   return (
     <Center>
       <div className="font-bold text-lg">เงานี้คือ…</div>
-      <div className="unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} size={170} ms={1700} /></div>
+      <div className="unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} size={170} ms={1700} fit={{ w: '86vw', h: '42vh' }} style={{ borderWidth: 4, boxShadow: '6px 6px 0 #111', borderRadius: 18 }} /></div>
       <div className="shout shout-sun text-5xl stamp">{a.name}</div>
       {rv.my_correct === true && <div className="tag text-3xl stamp flex items-center gap-2" style={{ background: '#111' }}><Check strokeWidth={4} /> ถูกต้อง!</div>}
       {rv.my_correct === false && <div className="tag text-3xl stamp flex items-center gap-2"><X strokeWidth={4} /> ผิดจ้า</div>}

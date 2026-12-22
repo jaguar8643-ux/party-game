@@ -513,10 +513,10 @@ function ShadowReveal({ state, t, ready }: any) {
       <div className="h-full flex items-center justify-center gap-12 px-10 relative">
         <div className="sunburst fast" />
         <PhotoScatter urls={(a.extra_photos ?? []).map((x: string) => mediaUrl(x))} seed={r.id} delay={1.1} />
-        <div className="relative flex flex-col items-center gap-4 z-10">
-          <div className="tag text-3xl">เฉลย!</div>
-          <div className="unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(340px, 38vh)" style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
-          <div className="shout shout-sun text-[min(5.5rem,9vh)] stamp text-center max-w-[44vw] leading-tight" style={{ animationDelay: '.45s' }}>{a.name}</div>
+        <div className="relative flex flex-col items-center gap-3 z-10 h-full w-[44vw] py-5 min-h-0">
+          <div className="tag text-3xl shrink-0">เฉลย!</div>
+          <div className="unshadow flex-1 min-h-0 w-full"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(340px, 38vh)" fit={{ w: '100%', h: '100%' }} style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
+          <div className="shrink-0 shout shout-sun text-[min(4.5rem,8vh)] stamp text-center max-w-[44vw] leading-tight" style={{ animationDelay: '.45s' }}>{a.name}</div>
         </div>
         <div className="relative z-10 w-[40vw] max-w-[44rem] space-y-3 pop-in" style={{ animationDelay: '.7s' }}>
           <ChoiceTiles choices={r.choices} counts={rv.choice_counts} correct={rv.correct_choice} />
@@ -528,13 +528,13 @@ function ShadowReveal({ state, t, ready }: any) {
   if (ready) {
     const a = rv.answer
     return (
-      <div className="h-full flex flex-col items-center justify-center gap-5 relative">
+      <div className="h-full flex flex-col items-center justify-center gap-4 relative py-5 min-h-0">
         <div className="sunburst fast" />
-        <div className="relative tag text-3xl">เงานี้คือ…</div>
+        <div className="relative tag text-3xl shrink-0">เงานี้คือ…</div>
         <PhotoScatter urls={(a.extra_photos ?? []).map((x: string) => mediaUrl(x))} seed={r.id} delay={1.1} />
-        <div className="relative unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(380px, 40vh)" style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
-        <div className="relative shout shout-sun text-[min(7rem,12vh)] stamp" style={{ animationDelay: '.45s' }}>{a.name}</div>
-        <div className="relative chip text-3xl pop-in" style={{ animationDelay: '.8s' }}><Check strokeWidth={4} /> ตอบถูก {rv.correct_count} / {rv.total_votes} คน</div>
+        <div className="relative unshadow flex-1 min-h-0 w-[70vw]"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(380px, 40vh)" fit={{ w: '100%', h: '100%' }} style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
+        <div className="relative shrink-0 shout shout-sun text-[min(6rem,10vh)] stamp" style={{ animationDelay: '.45s' }}>{a.name}</div>
+        <div className="relative shrink-0 chip text-3xl pop-in" style={{ animationDelay: '.8s' }}><Check strokeWidth={4} /> ตอบถูก {rv.correct_count} / {rv.total_votes} คน</div>
         {!(a.extra_photos?.length) && <>
           <Sticker cat="win" seed={r.id + 's1'} size={210} className="absolute left-14 top-16" />
           <Sticker cat="win" seed={r.id + 's2'} size={190} className="absolute right-14 bottom-16" style={{ animationDelay: '.25s' }} />

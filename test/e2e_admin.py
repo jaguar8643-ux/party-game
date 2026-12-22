@@ -50,7 +50,7 @@ async def main():
         await page.click('button:has-text("เพิ่มโจทย์ใหม่")'); await page.wait_for_timeout(300)
         nw = page.locator('div.card.p-4', has_text='โจทย์ใหม่').first
         fi = nw.locator('input[type=file]')
-        await fi.nth(0).set_input_files('assets/shadow1.png'); await fi.nth(1).set_input_files('assets/photo1.png')
+        await fi.nth(0).set_input_files('assets/shadow1.png'); await fi.nth(1).set_input_files('assets/portrait.png')
         await fi.nth(3).set_input_files(['assets/meme0.png'])
         ch = nw.locator('input[placeholder^="เช่น"], input[placeholder="ตัวเลือก"]')
         await ch.nth(0).fill('โน้ตบุ๊ก'); await ch.nth(1).fill('จอทีวี + คีย์บอร์ด'); await ch.nth(2).fill('ไมโครเวฟ')

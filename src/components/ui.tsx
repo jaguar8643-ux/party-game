@@ -180,8 +180,10 @@ export function Sticker({ cat, seed, size = 150, className = '', style, anim = '
 /* =================================================================
    หลายรูปต่อคน: รูปหลักสลับไปเรื่อย ๆ + รูปเพิ่มเติมแปะกระจายแบบโพลารอยด์
    ================================================================= */
-export function PhotoCycle({ name, urls, size, style, className = '', ms = 1500 }: {
+export function PhotoCycle({ name, urls, size, style, className = '', ms = 1500, fit }: {
   name: string; urls: (string | null | undefined)[]; size: number | string; style?: CSSProperties; className?: string; ms?: number
+  /** โชว์รูปเต็มไม่ตัดขอบ ตามสัดส่วนจริงของรูป ภายในกรอบกว้าง w สูง h */
+  fit?: { w: string; h: string }
 }) {
   const list = urls.filter(Boolean) as string[]
   const [i, setI] = useState(0)
@@ -190,7 +192,15 @@ export function PhotoCycle({ name, urls, size, style, className = '', ms = 1500 
     const id = setInterval(() => setI((x) => (x + 1) % list.length), ms)
     return () => clearInterval(id)
   }, [list.length, ms])
-  return <Avatar key={i} name={name} url={list[i % Math.max(1, list.length)] ?? null} size={size} style={style} className={`${list.length > 1 ? 'pop-in' : ''} ${className}`} />
+  const url = list[i % Math.max(1, list.length)] ?? null
+  if (fit && url) return (
+    <div className="flex items-center justify-center min-h-0" style={{ width: fit.w, height: fit.h }}>
+      <img key={i} src={url} alt={name} draggable={false}
+        className={`block bg-white border-black ${list.length > 1 ? 'pop-in' : ''} ${className}`}
+        style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', minHeight: 0, objectFit: 'contain', boxSizing: 'border-box', borderStyle: 'solid', ...style }} />
+    </div>
+  )
+  return <Avatar key={i} name={name} url={url} size={size} style={style} className={`${list.length > 1 ? 'pop-in' : ''} ${className}`} />
 }
 
 const SLOTS: CSSProperties[] = [
