@@ -185,6 +185,69 @@ adm = call(ADMIN, "get_state", p_code=room)["admin"]
 ok(q["id"] in adm["played_questions"] and shadow in adm["played_shadows"], "played questions tracked for host")
 call(ADMIN, "admin_reset_scores", p_code=room)
 ok(all(s["score"] == 0 for s in call(ADMIN, "get_state", p_code=room)["admin"]["scores"]), "reset scores")
+
+print("== GAME 1 elimination mode")
+def adm(): return call(ADMIN, "get_state", p_code=room)["admin"]
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[4]["id"], p_elim=True)
+st = call(players[10], "get_state", p_code=room); e1 = st["round"]["id"]
+ok(st["round"]["elim"] is True and st["round"]["excluded"] == [], "elim round 1: nobody excluded yet")
+for i, t in [(10, 2), (11, 2), (12, 2), (13, 2), (14, 3), (15, 3), (16, 4)]:
+    call(players[i], "submit_vote", p_code=room, p_round_id=e1, p_target=people[t])
+call(ADMIN, "admin_close_round", p_code=room)
+ok(adm()["elim_out"] == [], "winner not excluded before reveal (no leak)")
+for k in range(6):
+    if k: time.sleep(0.7)
+    call(ADMIN, "admin_reveal_next", p_code=room)
+ok(adm()["elim_out"] == [], "winner not excluded during rank-1 countdown")
+time.sleep(3.7)
+ok([x["id"] for x in adm()["elim_out"]] == [people[2]], "after rank-1 reveal: winner is excluded")
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[5]["id"], p_elim=True)
+st = call(players[10], "get_state", p_code=room); e2 = st["round"]["id"]
+ok(st["round"]["excluded"] == [people[2]], "elim round 2: players see who is excluded")
+ok(err(players[10], "submit_vote", p_code=room, p_round_id=e2, p_target=people[2]) == "excluded_target", "voting an excluded winner is rejected")
+ok(call(players[10], "submit_vote", p_code=room, p_round_id=e2, p_target=people[3])["ok"], "voting someone else works")
+call(ADMIN, "admin_skip_round", p_code=room)
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[6]["id"])
+st = call(players[10], "get_state", p_code=room)
+ok(st["round"]["elim"] is False and st["round"]["excluded"] is None, "normal mode unaffected")
+ok(call(players[10], "submit_vote", p_code=room, p_round_id=st["round"]["id"], p_target=people[2])["ok"], "normal mode: excluded winner can be voted")
+call(ADMIN, "admin_skip_round", p_code=room)
+ok(err(players[0], "admin_reset_elim", p_code=room) == "not_admin", "player cannot reset exclusions")
+call(ADMIN, "admin_reset_elim", p_code=room)
+ok(adm()["elim_out"] == [], "reset clears exclusions")
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[7]["id"], p_elim=True)
+ok(call(players[10], "get_state", p_code=room)["round"]["excluded"] == [], "after reset: new elim round has nobody excluded")
+call(ADMIN, "admin_skip_round", p_code=room)
+
+print("== GAME 2 (new): standalone shadow puzzle with custom choices")
+broken = call(ADMIN, "admin_save_shadow", p=json.dumps({"own_shadow_path": "shadows/x-s.png", "time_limit": 20}))
+ok(err(ADMIN, "admin_start_round", p_code=room, p_game="shadow", p_item=broken) == "shadow_answer_missing", "puzzle without choices or person can't start")
+call(ADMIN, "admin_delete_shadow", p_id=broken)
+puz = call(ADMIN, "admin_save_shadow", p=json.dumps({"own_shadow_path": "shadows/laptop-s.png", "own_photo_path": "shadows/tv.png",
+      "own_voice_path": "shadows/tada.mp3", "extra_photos": ["shadows/tv-2.png"], "answer_text": "จอทีวี + คีย์บอร์ด!",
+      "choices": ["โน้ตบุ๊ก", "จอทีวี + คีย์บอร์ด", "ไมโครเวฟ"], "correct": 1, "time_limit": 20}))
+lst = [x for x in call(ADMIN, "admin_list_shadows") if x["id"] == puz][0]
+ok(lst["person_id"] is None and lst["choices"][1] == "จอทีวี + คีย์บอร์ด" and lst["shadow_path"] == "shadows/laptop-s.png", "puzzle saved without any person")
+call(ADMIN, "admin_start_round", p_code=room, p_game="shadow", p_item=puz)
+st = call(players[3], "get_state", p_code=room); rid4 = st["round"]["id"]; blob = json.dumps(st)
+ok(st["round"]["prompt"] == "เงานี้คืออะไร?" and st["round"]["choices"] == ["โน้ตบุ๊ก", "จอทีวี + คีย์บอร์ด", "ไมโครเวฟ"], "players see silhouette question + choices")
+ok("tv.png" not in blob and "correct" not in json.dumps(st["round"]) and "tada" not in blob and "คีย์บอร์ด!" not in blob, "correct answer, photo, sound not leaked during voting")
+ok(err(players[12], "submit_vote", p_code=room, p_round_id=rid4, p_target=people[1]) == "invalid_choice", "voting a person on a choice puzzle is rejected")
+ok(err(players[12], "submit_vote", p_code=room, p_round_id=rid4, p_choice=5) == "invalid_choice", "out-of-range choice rejected")
+for i in range(12):
+    call(players[i], "submit_vote", p_code=room, p_round_id=rid4, p_choice=1 if i < 6 else 0)
+ok(err(players[0], "submit_vote", p_code=room, p_round_id=rid4, p_choice=2) == "already_voted", "double answer rejected")
+ok(call(players[0], "get_state", p_code=room)["round"]["my_choice"] == 1, "player sees own choice")
+call(ADMIN, "admin_close_round", p_code=room); call(ADMIN, "admin_reveal_next", p_code=room)
+st = call(players[0], "get_state", p_code=room)
+ok(st["round"]["reveal"]["status"] == "countdown" and "correct_choice" not in st["round"]["reveal"] and "tv.png" not in json.dumps(st), "countdown: answer still hidden")
+time.sleep(3.2)
+rv5 = call(players[0], "get_state", p_code=room)["round"]["reveal"]
+ok(rv5["answer"]["name"] == "จอทีวี + คีย์บอร์ด!" and rv5["answer"]["photo_path"] == "shadows/tv.png" and rv5["answer"]["extra_photos"] == ["shadows/tv-2.png"], "reveal: puzzle's own photo, extras, answer text")
+ok(rv5["correct_choice"] == 1 and rv5["choice_counts"] == [6, 6, 0] and rv5["correct_count"] == 6, "reveal: correct choice + per-choice counts")
+ok(rv5["my_correct"] is True and call(players[8], "get_state", p_code=room)["round"]["reveal"]["my_correct"] is False, "right/wrong per player")
+sc = call(ADMIN, "get_state", p_code=room)["admin"]["scores"]
+ok(sorted(x["score"] for x in sc).count(100) == 6 and max(x["score"] for x in sc) == 100, "exactly 6 correct players got +100")
 call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[2]["id"]); call(ADMIN, "admin_skip_round", p_code=room)
 ok(call(ADMIN, "get_state", p_code=room)["room"]["phase"] == "lobby" and qs[2]["id"] not in call(ADMIN, "get_state", p_code=room)["admin"]["played_questions"], "skip returns to lobby and isn't counted as played")
 kid = call(players[29], "get_state", p_code=room)["me"]["id"]

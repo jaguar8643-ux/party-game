@@ -34,7 +34,7 @@ const EXT: Record<string, string> = {
 }
 
 /** อัปโหลดด้วยชื่อไฟล์สุ่ม (เดาลิงก์ไม่ได้ จึงไม่มีใครแอบดูรูปเฉลยล่วงหน้า) */
-export async function uploadMedia(file: File, folder: 'people' | 'sounds' | 'stickers'): Promise<string> {
+export async function uploadMedia(file: File, folder: 'people' | 'sounds' | 'stickers' | 'shadows'): Promise<string> {
   const blob = folder === 'sounds' ? file : await shrinkImage(file)
   const type = blob.type || file.type
   const ext = EXT[type] || file.name.split('.').pop()?.toLowerCase() || 'bin'

@@ -36,6 +36,7 @@ export default function PeopleTab({ notify }: { notify: (m: string) => void }) {
         </div>
         <button disabled={busy || !bulk.trim()} onClick={addMany} className="btn btn-hot px-5 py-3 rounded-xl font-bold">＋ เพิ่ม</button>
       </div>
+      <div className="card-sm px-3 py-2 text-sm font-bold" style={{ background: '#fff6c8' }}>แท็บนี้คือรูปคนสำหรับ <u>เกม 1</u> (ตอนเฉลยว่าใครได้โหวตมากสุด) · รูปของ <u>เกม 2</u> ให้ใส่ในแต่ละโจทย์ที่แท็บ "เกม 2: เงา"</div>
       <div className="text-sm opacity-70 font-semibold">ทั้งหมด {list.length} คน • ใช้งาน {list.filter((p) => p.active).length} คน • ผู้เล่นจะเลือกชื่อจากรายการนี้ และใช้เป็นตัวเลือกในการโหวต</div>
       <div className="grid gap-4">
         {list.map((p) => <PersonCard key={p.id} person={p} notify={notify} reload={load} />)}
@@ -110,14 +111,14 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
         <button onClick={del} className="btn btn-hot px-3 py-2 text-sm"><Trash2 size={16} /> ลบคนนี้</button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <MediaSlot title="รูปโปรไฟล์" kind="image" url={url('photo')} onPick={(f) => pick('photo', f)} onClear={() => clear('photo')} name={p.name} />
-        <MediaSlot title="รูปเงา (Silhouette)" kind="shadow" url={url('shadow')} onPick={(f) => pick('shadow', f)} onClear={() => clear('shadow')} name={p.name}
+        <MediaSlot title="รูปโปรไฟล์ (โชว์ตอนเฉลยเกม 1)" kind="image" url={url('photo')} onPick={(f) => pick('photo', f)} onClear={() => clear('photo')} name={p.name} />
+        <MediaSlot title="รูปเงา (ใช้เฉพาะเกม 2 แบบทายเพื่อน)" kind="shadow" url={url('shadow')} onPick={(f) => pick('shadow', f)} onClear={() => clear('shadow')} name={p.name}
           extra={<button onClick={autoShadow} className="text-xs underline opacity-70 font-semibold" title="ใช้ได้ดีกับรูป PNG พื้นหลังใส">สร้างจากรูปโปรไฟล์</button>} />
-        <MediaSlot title="เสียงประจำตัว" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={p.name} />
+        <MediaSlot title="เสียงประจำตัว (ตอนเฉลยเกม 1)" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={p.name} />
       </div>
       <div className="card-sm p-3 mt-3">
         <div className="flex flex-wrap items-center gap-2 mb-2">
-          <div className="text-sm font-bold flex-1">รูปเพิ่มเติม <span className="opacity-60 font-semibold">(ตอนเฉลยจะสลับโชว์กับรูปหลัก และแปะกระจายรอบจอ ใส่ได้สูงสุด 6 รูป)</span></div>
+          <div className="text-sm font-bold flex-1">รูปเพิ่มเติม <span className="opacity-60 font-semibold">(ตอนเฉลยเกม 1 จะสลับโชว์กับรูปโปรไฟล์ และแปะกระจายรอบจอ ใส่ได้สูงสุด 6 รูป)</span></div>
           <button disabled={(p.extra_photos?.length ?? 0) + extraFiles.length >= 6} onClick={() => extraRef.current?.click()} className="btn btn-sun px-3 py-1.5 text-sm"><ImagePlus size={15} /> เพิ่มรูป</button>
           <input ref={extraRef} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
             onChange={(e) => {
@@ -174,7 +175,7 @@ export function MediaSlot({ title, kind, url, onPick, onClear, name, extra }: {
 }
 
 /** ทำภาพเงาสีดำจากรูปที่พื้นหลังโปร่งใส */
-async function makeSilhouette(src: string): Promise<Blob> {
+export async function makeSilhouette(src: string): Promise<Blob> {
   const img = new Image(); img.crossOrigin = 'anonymous'; img.src = src
   await img.decode()
   const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight

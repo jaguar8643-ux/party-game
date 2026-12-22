@@ -40,11 +40,11 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
     return left.length ? left[Math.floor(Math.random() * left.length)] : null
   }, [state, content.questions, content.shadows])
 
-  const startNext = useCallback(async (game: 'most' | 'shadow') => {
+  const startNext = useCallback(async (game: 'most' | 'shadow', elim = false) => {
     const fresh = await content.reload().catch(() => undefined)   // ใช้รายการล่าสุดเสมอ (เผื่อเพิ่งเปิด/ปิดคำถามในหลังบ้าน)
     const item = nextItem(game, fresh)
     if (!item) { onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'เล่นโจทย์เงาครบแล้ว หรือยังไม่มีรูปเงา'); return }
-    await run('admin_start_round', { p_game: game, p_item: item.id })
+    await run('admin_start_round', { p_game: game, p_item: item.id, p_elim: game === 'most' && elim })
   }, [content, nextItem, run, onError])
 
   const phase = state?.room?.phase
@@ -56,7 +56,7 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
   else if (phase === 'closed' || phase === 'revealing') {
     const lbl = nextRevealLabel(rv)
     if (lbl) primary = { label: lbl, act: () => run('admin_reveal_next') }
-    else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? 'โจทย์เงาถัดไป' : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most') }
+    else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? 'โจทย์เงาถัดไป' : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most', !!round?.elim) }
   }
   return { busy, run, primary, startNext, nextItem, content }
 }
@@ -90,6 +90,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
         {primary && <button disabled={busy} onClick={primary.act} className="btn btn-hot px-5 py-2 text-base">{primary.label} <span className="text-xs opacity-75 font-semibold">[Space]</span></button>}
         {(phase === 'lobby' || phase === 'leaderboard') && <>
           <button disabled={busy} onClick={() => startNext('most')} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
+          <button disabled={busy} onClick={() => startNext('most', true)} className={`${b} btn-bubble`}><Play size={16} /> เกม 1 แบบตัดคนชนะ</button>
           <button disabled={busy} onClick={() => startNext('shadow')} className={`${b} btn-sky`}><Play size={16} /> เกม 2: Who is this shadow?</button>
         </>}
         {phase === 'ended' && <button disabled={busy} onClick={() => confirmRun('เปิดห้องใหม่และรีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reopen_room', { p_reset_scores: true })} className={b}><RotateCcw size={16} /> เล่นใหม่ (รีเซ็ตคะแนน)</button>}
@@ -108,6 +109,14 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
         </div>
 
         <div className="max-h-[34vh] overflow-y-auto no-scrollbar space-y-1.5 pr-1">
+          {tab === 'most' && (
+            <div className="card-sm flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm" style={{ boxShadow: '2px 2px 0 #111', background: '#ffe9f4' }}>
+              <span className="font-bold">โหมดตัดคนชนะ · ถูกตัดแล้ว:</span>
+              {(state.admin?.elim_out ?? []).length === 0 ? <span className="opacity-60 font-semibold">ยังไม่มี</span>
+                : state.admin.elim_out.map((p: any) => <span key={p.id} className="chip text-xs py-0">{p.name}</span>)}
+              {(state.admin?.elim_out ?? []).length > 0 && <button disabled={busy} onClick={() => confirmRun('ล้างรายชื่อคนที่ถูกตัด ให้ทุกคนกลับมาโหวตได้?', 'admin_reset_elim')} className="btn px-2 py-0.5 text-xs ml-auto"><RotateCcw size={12} /> ล้างรายชื่อ</button>}
+            </div>
+          )}
           {tab === 'most' && (content.questions.length === 0
             ? <div className="font-semibold">ยังไม่มีคำถาม เพิ่มได้ในหน้าหลังบ้าน</div>
             : content.questions.map((q: any) => (
@@ -115,6 +124,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
                 <span className="w-16 text-xs font-bold">{played.has(q.id) ? 'เล่นแล้ว' : ''}</span>
                 <span className="flex-1 text-sm font-semibold">{q.text} <span className="opacity-60">· {q.time_limit} วิ{q.enabled ? '' : ' · ปิดใช้งาน'}</span></span>
                 <button disabled={busy} onClick={() => run('admin_start_round', { p_game: 'most', p_item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
+                <button disabled={busy} onClick={() => run('admin_start_round', { p_game: 'most', p_item: q.id, p_elim: true })} className="btn btn-bubble px-2 py-0.5 text-xs">แบบตัด</button>
               </div>
             )))}
           {tab === 'shadow' && (content.shadows.length === 0
@@ -123,7 +133,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
               <div key={s.id} className={`card-sm flex items-center gap-2 px-3 py-1.5 ${s.enabled ? '' : 'opacity-50'}`} style={{ boxShadow: '2px 2px 0 #111' }}>
                 <span className="w-16 text-xs font-bold">{played.has(s.id) ? 'เล่นแล้ว' : ''}</span>
                 <span className="flex-1 text-sm font-semibold">โจทย์เงา #{i + 1}{' '}
-                  <span className="opacity-60">{showAnswers ? `(เฉลย: ${s.person_name}) ` : ''}· {s.time_limit} วิ{!s.shadow_path ? ' · ยังไม่มีรูปเงา!' : ''}</span></span>
+                  <span className="opacity-60">{showAnswers ? `(เฉลย: ${s.choices?.length >= 2 ? (s.answer_text || s.choices[s.correct]) : s.person_name ?? '-'}) ` : ''}· {s.time_limit} วิ{!s.shadow_path ? ' · ยังไม่มีรูปเงา!' : ''}</span></span>
                 <button disabled={busy || !s.shadow_path} onClick={() => run('admin_start_round', { p_game: 'shadow', p_item: s.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
               </div>
             )))}

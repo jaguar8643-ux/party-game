@@ -13,6 +13,7 @@ import {
 
 const vibrate = (p: number | number[]) => { try { navigator.vibrate?.(p) } catch { /* */ } }
 const BTN_COLORS = ['btn-hot', 'btn-sky', 'btn-lime', 'btn-bubble', 'btn-sun']
+export const CHOICE_COLORS = ['btn-hot', 'btn-sky', 'btn-sun', 'btn-lime', 'btn-bubble', 'btn-ink']
 
 export default function Player() {
   const { code = '' } = useParams()
@@ -140,8 +141,8 @@ function inGame(state: any, code: string, refresh: () => Promise<void>, t: numbe
 
   if (room.phase === 'voting' && !round.closed) {
     const left = secsLeft(round.deadline, t)
-    if (round.my_vote) {
-      const p = state.people.find((x: any) => x.id === round.my_vote)
+    if (round.my_vote || round.my_choice != null) {
+      const p = round.my_choice != null ? { name: round.choices?.[round.my_choice] } : state.people.find((x: any) => x.id === round.my_vote)
       return { bg: 'lime', node: (
         <Center>
           <TimerRing left={left} total={round.time_limit} size={100} />
@@ -191,7 +192,12 @@ function VoteScreen({ state, code, left, refresh, onError }: any) {
 
   const send = async () => {
     setBusy(true)
-    try { await rpc('submit_vote', { p_code: code, p_round_id: round.id, p_target: pick.id }); vibrate([40, 40, 80]) } catch (e) { onError(errMsg(e)) }
+    try {
+      await rpc('submit_vote', pick.choice != null
+        ? { p_code: code, p_round_id: round.id, p_choice: pick.choice }
+        : { p_code: code, p_round_id: round.id, p_target: pick.id })
+      vibrate([40, 40, 80])
+    } catch (e) { onError(errMsg(e)) }
     setPick(null); setBusy(false); await refresh()
   }
 
@@ -200,30 +206,42 @@ function VoteScreen({ state, code, left, refresh, onError }: any) {
       <div className="sticky top-0 z-20 p-3 pb-3" style={{ background: 'linear-gradient(#ff4d4d 85%, transparent)' }}>
         <div className="card-sm p-3 flex items-center gap-3">
           <TimerRing left={left} total={round.time_limit} size={62} />
-          <div className="flex-1 text-xl font-extrabold leading-snug">{round.prompt}</div>
+          <div className="flex-1 text-xl font-extrabold leading-snug">{round.elim && <span className="tag text-xs mr-1" style={{ background: '#ff7ac6', color: '#111' }}>โหมดตัดคนชนะ</span>}{round.prompt}</div>
         </div>
         {isShadow && round.shadow_path && (
           <div className="card mt-3 p-2 grid place-items-center" style={{ transform: 'rotate(-1.5deg)' }}>
             <img src={mediaUrl(round.shadow_path)!} alt="shadow" className="max-h-[30vh] object-contain" draggable={false} />
           </div>
         )}
-        {people.length > 12 && (
+        {!round.choices && people.length > 12 && (
           <div className="relative mt-3"><Search className="absolute left-3 top-1/2 -translate-y-1/2" size={20} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ" className="input w-full pl-10" /></div>
         )}
       </div>
+      {round.choices ? (
+        <div className="grid gap-3 p-4 pt-1 pb-10">
+          {(round.choices as string[]).map((c, i) => (
+            <button key={i} disabled={busy} onClick={() => setPick({ choice: i, name: c })}
+              className={`btn ${CHOICE_COLORS[i % CHOICE_COLORS.length]} py-5 px-4 text-xl justify-start text-left`} style={{ transform: `rotate(${i % 2 ? .8 : -.8}deg)` }}>
+              <span className="w-10 h-10 shrink-0 grid place-items-center rounded-lg border-[3px] border-black bg-white text-black font-black">{'ABCDEF'[i]}</span>{c}
+            </button>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 gap-3 p-4 pt-1 pb-10">
         {list.map((p, i) => {
           const self = !isShadow && p.id === me.person_id
+          const out = !!round.excluded?.includes(p.id)
           return (
-            <button key={p.id} disabled={self || busy} onClick={() => setPick(p)}
-              className={`btn ${self ? '' : ['btn-sun', '', 'btn-sky', 'btn-lime', 'btn-bubble'][i % 5]} py-5 px-2 text-lg flex-col`}
+            <button key={p.id} disabled={self || out || busy} onClick={() => setPick(p)}
+              className={`btn ${self || out ? '' : ['btn-sun', '', 'btn-sky', 'btn-lime', 'btn-bubble'][i % 5]} py-5 px-2 text-lg flex-col ${out ? 'line-through' : ''}`}
               style={{ transform: `rotate(${tilt(p.name, 1.5)})` }}>
-              {p.name}{self && <span className="text-xs font-semibold">(ตัวเอง)</span>}
+              {p.name}{self && <span className="text-xs font-semibold">(ตัวเอง)</span>}{out && <span className="text-xs font-semibold no-underline">(ชนะไปแล้ว)</span>}
             </button>
           )
         })}
       </div>
+      )}
       {pick && (
         <Sheet onClose={() => setPick(null)}>
           <div className="font-bold">{isShadow ? 'เงานี้คือ…' : 'โหวตให้'}</div>

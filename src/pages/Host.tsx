@@ -89,6 +89,13 @@ function HostScreen({ code }: { code: string }) {
     sound.preload(media.map((m) => mediaUrl(m.voice_path)))
   }, [mediaKey])
   useEffect(() => { Object.values(state?.stickers ?? {}).flat().forEach((p: any) => ensureImage(mediaUrl(p))) }, [state?.stickers])
+  // โจทย์เงา: โหลดรูปเฉลย/เสียงเฉลยไว้ก่อนด้วย
+  useEffect(() => {
+    actions.content.shadows.forEach((x: any) => {
+      ensureImage(mediaUrl(x.photo_path)); (x.extra_photos ?? []).forEach((e: string) => ensureImage(mediaUrl(e)))
+    })
+    sound.preload(actions.content.shadows.map((x: any) => mediaUrl(x.voice_path)))
+  }, [actions.content.shadows])
 
   const fx = useHostEffects(state, now)
 
@@ -301,13 +308,20 @@ function Voting({ state, t }: any) {
       <Sticker cat="hype" seed={r.id} size={150} className="absolute right-8 bottom-28 wobble" anim="" />
       {r.game === 'shadow' ? (
         <div className="flex-1 min-h-0 flex flex-col items-center gap-4">
-          <div className="shout text-6xl">เงานี้คือใคร?</div>
+          <div className="shout text-6xl">{r.prompt}</div>
           <div className="card p-4 bob" style={{ ['--r' as any]: '-2deg' }}>
-            <img src={mediaUrl(r.shadow_path)!} className="h-[44vh] max-w-[55vw] object-contain" draggable={false} />
+            <img src={mediaUrl(r.shadow_path)!} className={`${r.choices ? 'h-[30vh]' : 'h-[44vh]'} max-w-[55vw] object-contain`} draggable={false} />
           </div>
+          {r.choices && <ChoiceTiles choices={r.choices} />}
         </div>
       ) : (
         <div className="flex-1 grid place-items-center">
+          {r.elim && (
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-[80vw]">
+              <span className="tag text-2xl" style={{ background: '#ff7ac6', color: '#111' }}>โหมดตัดคนชนะ</span>
+              {(r.excluded ?? []).length > 0 && <span className="chip text-xl">ห้ามโหวต: {state.people.filter((p: any) => r.excluded.includes(p.id)).map((p: any) => p.name).join(', ')}</span>}
+            </div>
+          )}
           <div key={r.id} className="card px-12 py-10 max-w-[78vw] pop-in" style={{ ['--r' as any]: '-1.5deg' }}>
             <div className="text-[clamp(3rem,6vw,6.5rem)] font-black italic text-center leading-tight">{r.prompt}</div>
           </div>
@@ -346,7 +360,7 @@ function MostReveal({ state, t }: any) {
             <div className="shout shout-sun text-8xl">ปิดโหวตแล้ว!</div>
             <div className="tag text-3xl">รวม {rv.total_votes} โหวต · พร้อมเฉลย…</div>
           </div>
-        ) : <TierStage key={cur.index} tier={cur.tier} t={t} seed={r.id + cur.index} />}
+        ) : <TierStage key={cur.index} tier={cur.tier} t={t} seed={r.id + cur.index} elim={!!r.elim} />}
       </div>
       {done.length > 0 && (
         <div className="flex gap-3 relative z-10">
@@ -359,7 +373,7 @@ function MostReveal({ state, t }: any) {
   )
 }
 
-function TierStage({ tier, t, seed }: { tier: Tier; t: number; seed: string }) {
+function TierStage({ tier, t, seed, elim = false }: { tier: Tier; t: number; seed: string; elim?: boolean }) {
   const st = PLACE_STYLE[tier.place] ?? PLACE_STYLE[3]
   const n = Math.max(1, tier.size)
   const card = n === 1 ? 'min(340px, 36vh)' : n === 2 ? 'min(280px, 32vh)' : n <= 4 ? 'min(220px, 26vh)' : 'min(160px, 20vh)'
@@ -403,6 +417,7 @@ function TierStage({ tier, t, seed }: { tier: Tier; t: number; seed: string }) {
           ))}
         </div>
         <div className="tag text-4xl stamp" style={{ animationDelay: '.35s' }}>{tier.votes} โหวต</div>
+        {elim && tier.place === 1 && <div className="tag text-3xl stamp" style={{ background: '#ff4d4d', animationDelay: '1s' }}>ถูกตัด! โหวตไม่ได้แล้วในรอบหน้า</div>}
         {extras.length < 3 && <Sticker cat="win" seed={seed + 'w1'} size={200} className="absolute -left-64 top-6" />}
         {extras.length < 2 && <Sticker cat="win" seed={seed + 'w2'} size={180} className="absolute -right-60 bottom-10" style={{ animationDelay: '.2s' }} />}
       </div>
@@ -442,6 +457,24 @@ function ShadowReveal({ state, t, ready }: any) {
   const r = state.round
   const rv = r.reveal
   const status = rv?.status ?? 'hidden'
+  if (ready && r.choices) {
+    const a = rv.answer
+    return (
+      <div className="h-full flex items-center justify-center gap-12 px-10 relative">
+        <div className="sunburst fast" />
+        <PhotoScatter urls={(a.extra_photos ?? []).map((x: string) => mediaUrl(x))} seed={r.id} delay={1.1} />
+        <div className="relative flex flex-col items-center gap-4 z-10">
+          <div className="tag text-3xl">เฉลย!</div>
+          <div className="unshadow"><PhotoCycle name={a.name} urls={[mediaUrl(a.photo_path), ...(a.extra_photos ?? []).map((x: string) => mediaUrl(x))]} ms={1700} size="min(340px, 38vh)" style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 28 }} /></div>
+          <div className="shout shout-sun text-[min(5.5rem,9vh)] stamp text-center max-w-[44vw] leading-tight" style={{ animationDelay: '.45s' }}>{a.name}</div>
+        </div>
+        <div className="relative z-10 w-[40vw] max-w-[44rem] space-y-3 pop-in" style={{ animationDelay: '.7s' }}>
+          <ChoiceTiles choices={r.choices} counts={rv.choice_counts} correct={rv.correct_choice} />
+          <div className="chip text-2xl"><Check strokeWidth={4} /> ตอบถูก {rv.correct_count} / {rv.total_votes} คน</div>
+        </div>
+      </div>
+    )
+  }
   if (ready) {
     const a = rv.answer
     return (
@@ -463,9 +496,9 @@ function ShadowReveal({ state, t, ready }: any) {
   const counting = status !== 'hidden'
   return (
     <div className="h-full flex flex-col items-center justify-center gap-6 relative">
-      <div className={`shout ${counting ? 'shout-sun' : 'shout-hot'} text-7xl`}>{counting ? 'เฉลย!' : 'หมดเวลา! ใครกันนะ?'}</div>
+      <div className={`shout ${counting ? 'shout-sun' : 'shout-hot'} text-7xl`}>{counting ? 'เฉลย!' : r.choices ? 'หมดเวลา! อะไรกันนะ?' : 'หมดเวลา! ใครกันนะ?'}</div>
       <div className={`card p-4 ${counting ? 'shake-hard' : 'bob'}`} style={{ ['--r' as any]: '2deg' }}>
-        <img src={mediaUrl(r.shadow_path)!} className="h-[50vh] max-w-[60vw] object-contain" draggable={false} />
+        <img src={mediaUrl(r.shadow_path)!} className={`${r.choices ? 'h-[36vh]' : 'h-[50vh]'} max-w-[60vw] object-contain`} draggable={false} />
       </div>
       <div className="tag text-2xl">ส่งคำตอบ {rv?.total_votes ?? r.votes_count} คน</div>
       {!counting && <Sticker cat="hype" seed={r.id + 'h'} size={200} className="absolute right-16 top-16" />}
@@ -501,4 +534,29 @@ function Leaderboard({ state, ended }: any) {
 
 function Center({ children }: { children: React.ReactNode }) {
   return <div className="h-full flex flex-col items-center justify-center gap-6 text-center">{children}</div>
+}
+
+const TILE_COLORS = ['#ff4d4d', '#3d7bff', '#ffd23f', '#2bd67b', '#ff7ac6', '#111111']
+/** ตัวเลือกของโจทย์เงา (ตอนโหวต: แค่ตัวเลือก / ตอนเฉลย: จำนวนคนตอบ + ไฮไลต์ข้อถูก) */
+function ChoiceTiles({ choices, counts, correct }: { choices: string[]; counts?: number[]; correct?: number }) {
+  const max = Math.max(1, ...(counts ?? [0]))
+  const reveal = counts != null
+  return (
+    <div className={`grid gap-3 ${reveal ? 'grid-cols-1' : choices.length > 3 ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'} w-full max-w-5xl`}>
+      {choices.map((c, i) => {
+        const ok = reveal && i === correct
+        const light = TILE_COLORS[i % TILE_COLORS.length] === '#ffd23f'
+        return (
+          <div key={i} className="card-sm relative overflow-hidden flex items-center gap-3 px-3 py-2"
+            style={{ background: reveal ? '#fff' : TILE_COLORS[i % TILE_COLORS.length], color: reveal || light ? '#111' : '#fff', opacity: reveal && !ok ? .55 : 1,
+              transform: ok ? 'scale(1.05) rotate(-1deg)' : undefined, boxShadow: ok ? '6px 6px 0 #111' : undefined }}>
+            {reveal && <div className="absolute inset-y-0 left-0 bar-grow" style={{ width: `${((counts![i] ?? 0) / max) * 100}%`, background: ok ? '#2bd67b' : '#ddd', animationDelay: `${0.8 + i * 0.1}s` }} />}
+            <span className="relative w-10 h-10 shrink-0 grid place-items-center rounded-lg border-[3px] border-black bg-white text-black font-black text-xl">{ok ? <Check strokeWidth={4} /> : 'ABCDEF'[i]}</span>
+            <span className="relative flex-1 text-[min(2rem,3.6vh)] font-extrabold leading-tight">{c}</span>
+            {reveal && <span className="relative text-[min(2rem,3.6vh)] font-black">{counts![i] ?? 0}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
 }

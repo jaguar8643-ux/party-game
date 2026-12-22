@@ -22,6 +22,9 @@ const MESSAGES: Record<string, string> = {
   not_signed_in: 'ยังไม่ได้เข้าสู่ระบบ',
   invalid_max: 'จำนวนผู้เล่นต้องอยู่ระหว่าง 1–200',
   invalid_phase: 'คำสั่งไม่ถูกต้อง',
+  invalid_choice: 'ตัวเลือกไม่ถูกต้อง',
+  excluded_target: 'คนนี้ชนะไปแล้ว โหวตไม่ได้ในโหมดตัดคนชนะ',
+  shadow_answer_missing: 'โจทย์เงานี้ยังไม่ได้ตั้งคำตอบ (ใส่ตัวเลือกอย่างน้อย 2 ข้อ หรือเลือกเพื่อนที่เป็นคำตอบ) ในหลังบ้าน',
   'permission denied for function': 'เซสชันหลุด ลองรีเฟรชหน้านี้ (หรือสแกน QR ใหม่)',
 }
 

@@ -21,8 +21,11 @@ class Bot:
             if '__error' in st: s.errors.append(st['__error'])
             else: s.state=st
             time.sleep(2.5)
-    def vote(s, target):
-        r=http('/rest/v1/rpc/submit_vote',{'p_code':s.code,'p_round_id':s.state['round']['id'],'p_target':target},s.tok)
+    def vote(s, target=None, choice=None):
+        body={'p_code':s.code,'p_round_id':s.state['round']['id']}
+        if choice is None: body['p_target']=target
+        else: body['p_choice']=choice
+        r=http('/rest/v1/rpc/submit_vote',body,s.tok)
         if r and '__error' in r: s.errors.append(r['__error'])
 
 async def main():
@@ -89,9 +92,29 @@ async def main():
         assert 'คำถามถัดไป' not in await host.inner_text('body'), 'should wait for podium press'
         await asyncio.sleep(1); await press(); await host.wait_for_selector('button:has-text("คำถามถัดไป")'); await asyncio.sleep(1.2); await host.screenshot(path='shots/h9-podium.png')
         await phones[1].wait_for_selector('text=รอคำถามถัดไป', timeout=8000); await phones[1].screenshot(path='shots/p8-podium.png'); print('✓ final podium on host & phones')
+        # ---------- GAME 1: elimination mode
+        await host.click('button:has-text("กลับหน้ารอ")'); await asyncio.sleep(1)
+        await host.click('button:has-text("เกม 1 แบบตัดคนชนะ")')
+        await phones[1].wait_for_selector('text=โหมดตัดคนชนะ', timeout=8000)
+        for _ in range(20):
+            if all(x.state and x.state.get('round') and x.state['round'].get('elim') and not x.state['round']['closed'] for x in bots): break
+            await asyncio.sleep(0.5)
+        ts=[threading.Thread(target=bots[k].vote,args=(ids[0] if k<10 else ids[1],)) for k in range(15)]; [t.start() for t in ts]; [t.join() for t in ts]
+        assert not any(x.errors for x in bots), [x.errors for x in bots if x.errors]
+        await asyncio.sleep(1); await press()
+        await host.wait_for_selector('text=ปิดโหวตแล้ว!', timeout=8000)
+        for _ in range(4): await press()
+        await host.wait_for_selector('text=ถูกตัด!', timeout=9000); await asyncio.sleep(1.2); await host.screenshot(path='shots/h17-elim-winner.png')
+        await press(); await host.wait_for_selector('button:has-text("คำถามถัดไป")', timeout=8000); await asyncio.sleep(0.8)
+        await press()
+        await phones[1].wait_for_selector('text=ชนะไปแล้ว', timeout=8000)
+        assert await phones[1].locator('#root button:has-text("บอส")').is_disabled()
+        await phones[1].screenshot(path='shots/p16-elim-vote.png'); await host.screenshot(path='shots/h18-elim-vote.png')
+        print("✓ elimination mode: rank-1 winner (บอส) is crossed out and can't be voted in the next round")
+
         # ---------- GAME 2
         import subprocess  # game 2 is random now: keep only บอส's shadow round enabled so the vote plan matches
-        subprocess.run(['psql','-h','/tmp','-p','54322','-U','postgres','-d','pg','-qc',"update shadow_rounds set enabled = (person_id = (select id from people where name='บอส'))"],check=True)
+        subprocess.run(['psql','-h','/tmp','-p','54322','-U','postgres','-d','pg','-qc',"update shadow_rounds set enabled = coalesce(person_id = (select id from people where name='บอส'), false)"],check=True)
         await host.click('button:has-text("กลับหน้ารอ")'); await asyncio.sleep(1); await host.click('button:has-text("เกม 2: Who is this shadow?")')
         await phones[0].wait_for_selector('img[alt=shadow]', timeout=8000); await asyncio.sleep(0.5)
         await host.screenshot(path='shots/h10-shadow.png'); await phones[0].screenshot(path='shots/p9-shadow.png'); print('✓ shadow round on all screens')
@@ -112,6 +135,26 @@ async def main():
         await phones[0].screenshot(path='shots/p10-correct.png')
         await phones[2].wait_for_selector('text=ผิดจ้า', timeout=8000); await phones[2].screenshot(path='shots/p11-wrong.png')
         body=await host.inner_text('body'); assert '15' in body and '/ 29' in body, body[-300:]; print('✓ shadow reveal: 15/29 correct; phones show right/wrong')
+        # ---------- GAME 2 (new): standalone choice puzzle
+        subprocess.run(['psql','-h','/tmp','-p','54322','-U','postgres','-d','pg','-qc',"update shadow_rounds set enabled = (person_id is null)"],check=True)
+        await host.click('button:has-text("กลับหน้ารอ")'); await asyncio.sleep(1); await host.click('button:has-text("เกม 2: Who is this shadow?")')
+        await phones[0].wait_for_selector('text=จอทีวี + คีย์บอร์ด', timeout=8000); await asyncio.sleep(0.6)
+        await host.screenshot(path='shots/h15-puzzle-vote.png'); await phones[0].screenshot(path='shots/p14-puzzle-vote.png')
+        async def ui_choice(pg, t):
+            await pg.click(f'#root button:has-text("{t}")'); await pg.click('button:has-text("ยืนยัน!")'); await pg.wait_for_selector('text=ตอบแล้ว!')
+        await ui_choice(phones[0],'จอทีวี + คีย์บอร์ด'); await ui_choice(phones[1],'โน้ตบุ๊ก'); await ui_choice(phones[2],'โน้ตบุ๊ก'); await ui_choice(phones[3],'จอทีวี + คีย์บอร์ด')
+        for _ in range(20):
+            if all(x.state and x.state['round'] and x.state['round'].get('choices') for x in bots): break
+            await asyncio.sleep(0.5)
+        ts=[threading.Thread(target=bots[k].vote,kwargs={'choice': 1 if k<8 else (0 if k<20 else 2)}) for k in range(25)]; [t.start() for t in ts]; [t.join() for t in ts]
+        assert not any(x.errors for x in bots), [x.errors for x in bots if x.errors]
+        await host.wait_for_selector('text=หมดเวลา! อะไรกันนะ?', timeout=10000)
+        await press(); await host.wait_for_selector('text=ตอบถูก', timeout=8000); await asyncio.sleep(2.2)
+        await host.screenshot(path='shots/h16-puzzle-reveal.png')
+        body=await host.inner_text('body'); assert 'ตอบถูก 10 / 29' in body, body[-400:]
+        await phones[0].wait_for_selector('text=ถูกต้อง!', timeout=8000); await phones[1].wait_for_selector('text=ผิดจ้า', timeout=8000)
+        await phones[0].screenshot(path='shots/p15-puzzle-correct.png')
+        print('✓ choice puzzle: phones answer A/B/C, host reveals answer + per-choice counts (10/29 correct)')
         await host.click('button:has-text("ตารางคะแนน")'); await asyncio.sleep(1.5); await host.screenshot(path='shots/h13-leader.png'); await phones[0].screenshot(path='shots/p12-leader.png')
         lb=bots[0].state; 
         # reconnect test: reload a phone mid-game, it keeps identity

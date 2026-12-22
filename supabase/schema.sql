@@ -119,6 +119,25 @@ create table if not exists public.votes (
   primary key (round_id, player_id)          -- 1 คน โหวตได้ 1 ครั้งต่อ 1 ข้อ
 );
 
+-- เกมเงาแบบใหม่: โจทย์อิสระ (รูปอะไรก็ได้ + ตัวเลือกที่พิมพ์เอง) หรือโหมดทายเพื่อน (person_id)
+alter table public.shadow_rounds alter column person_id drop not null;
+alter table public.shadow_rounds add column if not exists prompt       text;
+alter table public.shadow_rounds add column if not exists shadow_path  text;
+alter table public.shadow_rounds add column if not exists photo_path   text;
+alter table public.shadow_rounds add column if not exists voice_path   text;
+alter table public.shadow_rounds add column if not exists extra_photos jsonb not null default '[]'::jsonb;
+alter table public.shadow_rounds add column if not exists answer_text  text;
+alter table public.shadow_rounds add column if not exists choices      jsonb not null default '[]'::jsonb;  -- ["โน้ตบุ๊ก","จอทีวี + คีย์บอร์ด",...]
+alter table public.shadow_rounds add column if not exists correct      int   not null default 0;
+alter table public.rounds add column if not exists choices       jsonb not null default '[]'::jsonb;
+alter table public.rounds add column if not exists correct_index int;
+alter table public.votes alter column target_person_id drop not null;
+-- เกม 1 โหมด "ตัดคนชนะ": คนที่ได้อันดับ 1 ในรอบแบบตัด จะโหวตไม่ได้ในรอบแบบตัดถัด ๆ ไป
+alter table public.rooms  add column if not exists elim_reset_at timestamptz;
+alter table public.rounds add column if not exists elim boolean not null default false;
+alter table public.rounds add column if not exists excluded jsonb not null default '[]'::jsonb;
+alter table public.votes add column if not exists choice_index int;
+
 -- ตารางสัญญาณ Realtime: ไม่มีข้อมูลลับ มีแค่เลข version ที่ขยับเมื่อสถานะห้องเปลี่ยน
 create table if not exists public.room_signals (
   room_id    uuid primary key references public.rooms(id) on delete cascade,
@@ -188,8 +207,26 @@ begin
   select shadow_points into pts from public.settings where id = 1;
   update public.room_players rp set score = rp.score + coalesce(pts, 100)
     from public.votes v
-   where v.round_id = rd.id and v.player_id = rp.id and v.target_person_id = rd.answer_person_id;
+   where v.round_id = rd.id and v.player_id = rp.id
+     and case when jsonb_array_length(rd.choices) >= 2 then v.choice_index = rd.correct_index
+              else v.target_person_id = rd.answer_person_id end;
 end $$;
+
+-- รายชื่อคนที่ถูกตัด: อันดับ 1 ของทุกรอบแบบตัดในห้องนี้ ที่เฉลยอันดับ 1 ไปแล้ว (หลังกดล้างรายชื่อครั้งล่าสุด)
+create or replace function public._elim_excluded(p_room uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(distinct x), '[]'::jsonb)
+    from public.rooms ro
+    join public.rounds rr on rr.room_id = ro.id
+    cross join lateral jsonb_array_elements(coalesce(rr.results->'tiers', '[]'::jsonb)) t
+    cross join lateral jsonb_array_elements_text(t->'ids') x
+   where ro.id = p_room and rr.game = 'most' and rr.elim and rr.closed_at is not null
+     and not coalesce((rr.results->>'skipped')::boolean, false)
+     and (t->>'place')::int = 1
+     and jsonb_array_length(rr.reveal_steps) >= 2 * jsonb_array_length(rr.results->'tiers')   -- เฉลยอันดับ 1 แล้วเท่านั้น
+     and now() >= (rr.reveal_steps->>(2 * jsonb_array_length(rr.results->'tiers') - 1))::timestamptz + interval '3.5 seconds'  -- นับถอยหลังจบแล้ว
+     and (ro.elim_reset_at is null or rr.closed_at > ro.elim_reset_at);
+$$;
 
 -- =====================================================================
 --  ฟังก์ชันสำหรับทุกคน (ผู้เล่น / จอหลัก)
@@ -206,7 +243,7 @@ declare
   v_admin boolean := public.is_admin();
   v_round jsonb; v_reveal jsonb; v_tiers jsonb := '[]'::jsonb; t jsonb;
   steps int; n int; i int; place int; status text; show_at timestamptz; tease_at timestamptz; obj jsonb;
-  v_my_vote uuid; res jsonb;
+  v_my_vote uuid; v_my_choice int; v_custom boolean; res jsonb;
 begin
   r := public._find_room(p_code);
   if r.current_round_id is not null then
@@ -220,13 +257,16 @@ begin
   end if;
 
   if rd.id is not null then
-    select target_person_id into v_my_vote from public.votes where round_id = rd.id and player_id = me.id;
+    select target_person_id, choice_index into v_my_vote, v_my_choice from public.votes where round_id = rd.id and player_id = me.id;
+    v_custom := rd.game = 'shadow' and jsonb_array_length(rd.choices) >= 2;
     v_round := jsonb_build_object(
       'id', rd.id, 'game', rd.game, 'prompt', rd.prompt, 'time_limit', rd.time_limit,
       'started_at', rd.started_at, 'deadline', rd.deadline, 'closed', rd.closed_at is not null,
       'shadow_path', case when rd.game = 'shadow' then rd.shadow_path end,
       'votes_count', (select count(*) from public.votes where round_id = rd.id),
-      'my_vote', v_my_vote);
+      'choices', case when v_custom then rd.choices end,        -- ตัวเลือก (ยังไม่บอกข้อถูก)
+      'elim', rd.elim, 'excluded', case when rd.elim then rd.excluded end,
+      'my_vote', v_my_vote, 'my_choice', v_my_choice);
 
     if rd.closed_at is not null and not coalesce((rd.results->>'skipped')::boolean, false) then
       steps := jsonb_array_length(rd.reveal_steps);
@@ -276,7 +316,12 @@ begin
                                          'photo_path', rd.photo_path, 'voice_path', rd.voice_path,
                                          'extra_photos', rd.extra_photos),
             'correct_count', coalesce((rd.results->>'correct_count')::int, 0),
-            'my_correct', case when v_my_vote is null then null else v_my_vote = rd.answer_person_id end);
+            'correct_choice', case when v_custom then rd.correct_index end,
+            'choice_counts', case when v_custom then (select jsonb_agg((select count(*) from public.votes v
+                               where v.round_id = rd.id and v.choice_index = gs.k) order by gs.k)
+                               from generate_series(0, jsonb_array_length(rd.choices) - 1) as gs(k)) end,
+            'my_correct', case when v_custom then (case when v_my_choice is null then null else v_my_choice = rd.correct_index end)
+                               when v_my_vote is null then null else v_my_vote = rd.answer_person_id end);
         end if;
       end if;
       v_round := v_round || jsonb_build_object('reveal', v_reveal);
@@ -315,6 +360,8 @@ begin
                 (select coalesce(jsonb_agg(player_id), '[]'::jsonb) from public.votes where round_id = rd.id) end,
       'scores', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'score', score)), '[]'::jsonb)
                  from public.room_players where room_id = r.id),
+      'elim_out', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name), '[]'::jsonb)
+                   from public.people p where p.id::text in (select jsonb_array_elements_text(public._elim_excluded(r.id)))),
       'played_questions', (select coalesce(jsonb_agg(distinct question_id), '[]'::jsonb) from public.rounds
                            where room_id = r.id and question_id is not null and closed_at is not null
                              and not coalesce((results->>'skipped')::boolean, false)),
@@ -374,7 +421,9 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
-create or replace function public.submit_vote(p_code text, p_round_id uuid, p_target uuid) returns jsonb
+drop function if exists public.submit_vote(text, uuid, uuid);
+-- p_target = เลือกคน (เกม 1 / โจทย์เงาแบบทายเพื่อน), p_choice = เลือกตัวเลือก (โจทย์เงาแบบตัวเลือก)
+create or replace function public.submit_vote(p_code text, p_round_id uuid, p_target uuid default null, p_choice int default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.rooms; me public.room_players; rd public.rounds;
 begin
@@ -386,12 +435,17 @@ begin
     raise exception 'voting_closed';
   end if;
   if now() > rd.deadline + interval '2 seconds' then raise exception 'time_up'; end if;
-  if not exists (select 1 from public.people where id = p_target and active) then
-    raise exception 'invalid_target';
+  if rd.game = 'shadow' and jsonb_array_length(rd.choices) >= 2 then
+    if p_choice is null or p_choice < 0 or p_choice >= jsonb_array_length(rd.choices) then raise exception 'invalid_choice'; end if;
+    insert into public.votes (round_id, player_id, choice_index) values (rd.id, me.id, p_choice) on conflict do nothing;
+  else
+    if not exists (select 1 from public.people where id = p_target and active) then
+      raise exception 'invalid_target';
+    end if;
+    if rd.game = 'most' and me.person_id = p_target then raise exception 'no_self_vote'; end if;
+    if rd.elim and rd.excluded ? p_target::text then raise exception 'excluded_target'; end if;
+    insert into public.votes (round_id, player_id, target_person_id) values (rd.id, me.id, p_target) on conflict do nothing;
   end if;
-  if rd.game = 'most' and me.person_id = p_target then raise exception 'no_self_vote'; end if;
-  insert into public.votes (round_id, player_id, target_person_id) values (rd.id, me.id, p_target)
-  on conflict do nothing;
   if not found then raise exception 'already_voted'; end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -438,7 +492,9 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
-create or replace function public.admin_start_round(p_code text, p_game text, p_item uuid) returns jsonb
+drop function if exists public.admin_start_round(text, text, uuid);
+-- p_elim = true: เกม 1 แบบตัดคนชนะ
+create or replace function public.admin_start_round(p_code text, p_game text, p_item uuid, p_elim boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.rooms; rd public.rounds; q public.questions; s record;
 begin
@@ -450,18 +506,31 @@ begin
   if p_game = 'most' then
     select * into q from public.questions where id = p_item;
     if q.id is null then raise exception 'question_not_found'; end if;
-    insert into public.rounds (room_id, game, question_id, prompt, time_limit, deadline)
-    values (r.id, 'most', q.id, q.text, q.time_limit, now() + make_interval(secs => q.time_limit))
+    insert into public.rounds (room_id, game, question_id, prompt, time_limit, deadline, elim, excluded)
+    values (r.id, 'most', q.id, q.text, q.time_limit, now() + make_interval(secs => q.time_limit),
+            coalesce(p_elim, false), case when p_elim then public._elim_excluded(r.id) else '[]'::jsonb end)
     returning * into rd;
   elsif p_game = 'shadow' then
-    select sr.id, sr.time_limit, p.id as person_id, p.name, p.shadow_path, p.photo_path, p.voice_path, p.extra_photos into s
-      from public.shadow_rounds sr join public.people p on p.id = sr.person_id where sr.id = p_item;
+    select sr.*, p.name as p_name, p.shadow_path as p_shadow, p.photo_path as p_photo, p.voice_path as p_voice,
+           p.extra_photos as p_extras into s
+      from public.shadow_rounds sr left join public.people p on p.id = sr.person_id where sr.id = p_item;
     if s.id is null then raise exception 'shadow_not_found'; end if;
-    if s.shadow_path is null then raise exception 'shadow_image_missing'; end if;
+    if coalesce(s.shadow_path, s.p_shadow) is null then raise exception 'shadow_image_missing'; end if;
+    if jsonb_array_length(s.choices) >= 2 then                         -- โจทย์แบบตัวเลือก
+      if s.correct < 0 or s.correct >= jsonb_array_length(s.choices) then raise exception 'shadow_answer_missing'; end if;
+    elsif s.person_id is null then raise exception 'shadow_answer_missing';   -- โหมดทายเพื่อนต้องมีคนเฉลย
+    end if;
     insert into public.rounds (room_id, game, shadow_round_id, prompt, answer_person_id, answer_name,
-                               shadow_path, photo_path, voice_path, extra_photos, time_limit, deadline)
-    values (r.id, 'shadow', s.id, 'เงานี้คือใคร?', s.person_id, s.name, s.shadow_path, s.photo_path,
-            s.voice_path, coalesce(s.extra_photos, '[]'::jsonb), s.time_limit, now() + make_interval(secs => s.time_limit))
+                               shadow_path, photo_path, voice_path, extra_photos, choices, correct_index, time_limit, deadline)
+    values (r.id, 'shadow', s.id,
+            coalesce(nullif(btrim(s.prompt), ''), case when jsonb_array_length(s.choices) >= 2 then 'เงานี้คืออะไร?' else 'เงานี้คือใคร?' end),
+            case when jsonb_array_length(s.choices) >= 2 then null else s.person_id end,
+            case when jsonb_array_length(s.choices) >= 2 then coalesce(nullif(btrim(s.answer_text), ''), s.choices->>s.correct) else s.p_name end,
+            coalesce(s.shadow_path, s.p_shadow), coalesce(s.photo_path, s.p_photo), coalesce(s.voice_path, s.p_voice),
+            case when jsonb_array_length(s.extra_photos) > 0 then s.extra_photos else coalesce(s.p_extras, '[]'::jsonb) end,
+            case when jsonb_array_length(s.choices) >= 2 then s.choices else '[]'::jsonb end,
+            case when jsonb_array_length(s.choices) >= 2 then s.correct end,
+            s.time_limit, now() + make_interval(secs => s.time_limit))
     returning * into rd;
   else
     raise exception 'invalid_game';
@@ -490,7 +559,9 @@ begin
            results = jsonb_build_object('tiers', v_tiers, 'total_votes', v_total)
      where id = rd.id;
   else
-    select count(*) into v_correct from public.votes where round_id = rd.id and target_person_id = rd.answer_person_id;
+    select count(*) into v_correct from public.votes where round_id = rd.id
+       and case when jsonb_array_length(rd.choices) >= 2 then choice_index = rd.correct_index
+                else target_person_id = rd.answer_person_id end;
     update public.rounds set closed_at = now(), reveal_steps = '[]'::jsonb,
            results = jsonb_build_object('total_votes', v_total, 'correct_count', v_correct, 'points_applied', false)
      where id = rd.id;
@@ -568,6 +639,17 @@ begin
   if r.id is null then raise exception 'room_not_found'; end if;
   update public.rooms set phase = 'lobby', current_round_id = null where id = r.id;
   if p_reset_scores then update public.room_players set score = 0 where room_id = r.id; end if;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_reset_elim(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  update public.rooms set elim_reset_at = now() where id = r.id;
   perform public._bump(r.id);
   return jsonb_build_object('ok', true);
 end $$;
@@ -683,10 +765,13 @@ create or replace function public.admin_list_shadows() returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
   perform public._require_admin();
+  -- shadow_path/photo_path ที่ส่งออก = ของโจทย์เอง ถ้าไม่มีใช้ของคน (โหมดทายเพื่อน)
   return (select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('person_name', p.name,
-            'shadow_path', p.shadow_path, 'photo_path', p.photo_path, 'voice_path', p.voice_path)
+            'own_shadow_path', s.shadow_path, 'own_photo_path', s.photo_path, 'own_voice_path', s.voice_path,
+            'shadow_path', coalesce(s.shadow_path, p.shadow_path), 'photo_path', coalesce(s.photo_path, p.photo_path),
+            'voice_path', coalesce(s.voice_path, p.voice_path))
             order by s.sort, s.created_at), '[]'::jsonb)
-          from public.shadow_rounds s join public.people p on p.id = s.person_id);
+          from public.shadow_rounds s left join public.people p on p.id = s.person_id);
 end $$;
 
 create or replace function public.admin_save_shadow(p jsonb) returns uuid
@@ -695,17 +780,28 @@ declare v_id uuid;
 begin
   perform public._require_admin();
   if nullif(p->>'id', '') is null then
-    insert into public.shadow_rounds (person_id, time_limit, enabled, sort)
-    values ((p->>'person_id')::uuid, coalesce((p->>'time_limit')::int, 20), coalesce((p->>'enabled')::boolean, true),
-            coalesce((p->>'sort')::int, (select coalesce(max(sort), 0) + 1 from public.shadow_rounds)))
+    insert into public.shadow_rounds (person_id, time_limit, enabled, sort) values
+      (nullif(p->>'person_id', '')::uuid, coalesce((p->>'time_limit')::int, 20), coalesce((p->>'enabled')::boolean, true),
+       coalesce((p->>'sort')::int, (select coalesce(max(sort), 0) + 1 from public.shadow_rounds)))
     returning id into v_id;
   else
-    update public.shadow_rounds set person_id = (p->>'person_id')::uuid,
-           time_limit = coalesce((p->>'time_limit')::int, 20), enabled = coalesce((p->>'enabled')::boolean, true),
-           sort = coalesce((p->>'sort')::int, sort)
-     where id = (p->>'id')::uuid returning id into v_id;
-    if v_id is null then raise exception 'not_found'; end if;
+    v_id := (p->>'id')::uuid;
+    if not exists (select 1 from public.shadow_rounds where id = v_id) then raise exception 'not_found'; end if;
   end if;
+  update public.shadow_rounds set
+    person_id    = case when p ? 'person_id' then nullif(p->>'person_id', '')::uuid else person_id end,
+    time_limit   = coalesce((p->>'time_limit')::int, time_limit),
+    enabled      = coalesce((p->>'enabled')::boolean, enabled),
+    sort         = coalesce((p->>'sort')::int, sort),
+    prompt       = case when p ? 'prompt' then nullif(btrim(p->>'prompt'), '') else prompt end,
+    shadow_path  = case when p ? 'own_shadow_path' then nullif(p->>'own_shadow_path', '') else shadow_path end,
+    photo_path   = case when p ? 'own_photo_path' then nullif(p->>'own_photo_path', '') else photo_path end,
+    voice_path   = case when p ? 'own_voice_path' then nullif(p->>'own_voice_path', '') else voice_path end,
+    extra_photos = coalesce(p->'extra_photos', extra_photos),
+    answer_text  = case when p ? 'answer_text' then nullif(btrim(p->>'answer_text'), '') else answer_text end,
+    choices      = coalesce(p->'choices', choices),
+    correct      = coalesce((p->>'correct')::int, correct)
+  where id = v_id;
   return v_id;
 end $$;
 
