@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
+import { Check, LayoutDashboard, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { ControlPanel, useHostActions } from '../components/ControlPanel'
 import {
@@ -35,6 +35,7 @@ function RoomPicker() {
       <div className="flex-1 p-6 grid place-items-center">
         <div className="w-full max-w-xl space-y-6">
           <h1 className="shout text-6xl text-center stamp" style={{ ['--r' as any]: '-2deg' }}>จอหลัก</h1>
+          <div className="text-center"><Link to="/admin" className="btn px-4 py-2"><LayoutDashboard size={18} /> กลับหน้าหลังบ้าน</Link></div>
           <div className="card p-5 space-y-3">
             <div className="font-extrabold text-lg">สร้างห้องใหม่</div>
             <div className="flex gap-2 items-center">
@@ -155,6 +156,7 @@ function HostScreen({ code }: { code: string }) {
         {marquee && <Marquee text={marquee} className="text-xl shrink-0" />}
         <div className="absolute top-14 right-3 z-40 flex gap-2">
           {!soundOn && <button onClick={() => { sound.unlock(); setSoundOn(true) }} className="btn btn-hot px-4 py-2 jelly"><Volume2 size={18} /> แตะเพื่อเปิดเสียง</button>}
+          <Link to="/admin" className="btn px-3 py-2 text-sm" title="กลับไปหน้าหลังบ้าน"><LayoutDashboard size={18} /> หลังบ้าน</Link>
           <button onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())} className="btn px-2.5 py-2" title="เต็มจอ [F]"><Maximize size={18} /></button>
           <button onClick={() => setPanel((p) => !p)} className="btn px-3 py-2 text-sm"><Settings2 size={18} /> {panel ? 'ซ่อนแผง [H]' : 'แผงควบคุม'}</button>
         </div>

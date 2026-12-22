@@ -23,7 +23,7 @@ export function revealFinished(rv: any): boolean {
 export function nextRevealLabel(rv: any): string | null {
   if (!rv) return null
   if (rv.kind === 'shadow') return rv.step >= 1 ? null : 'เฉลยเงา!'
-  if (rv.total_steps === 0) return rv.step === 0 ? 'ดูผล' : null
+  if (rv.total_steps === 0 || rv.no_votes) return null   // ไม่มีใครโหวต → ไปข้อถัดไปได้เลย
   if (rv.step >= rv.total_steps) return null
   if (rv.step === rv.total_steps - 1) return 'สรุปอันดับ'
   const i = Math.floor(rv.step / 2)

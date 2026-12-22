@@ -43,9 +43,13 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
   const startNext = useCallback(async (game: 'most' | 'shadow', elim = false) => {
     const fresh = await content.reload().catch(() => undefined)   // ใช้รายการล่าสุดเสมอ (เผื่อเพิ่งเปิด/ปิดคำถามในหลังบ้าน)
     const item = nextItem(game, fresh)
-    if (!item) { onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'เล่นโจทย์เงาครบแล้ว หรือยังไม่มีรูปเงา'); return }
+    if (!item) {
+      // โจทย์เงาหมดแล้ว → ไปหน้าสรุปคะแนนเลย ไม่ต้องรอเพิ่มเงา
+      if (game === 'shadow' && state?.round?.game === 'shadow') { await run('admin_set_phase', { p_phase: 'leaderboard' }); return }
+      onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'ยังไม่มีโจทย์เงา หรือเล่นครบแล้ว'); return
+    }
     await run('admin_start_round', { p_game: game, p_item: item.id, p_elim: game === 'most' && elim })
-  }, [content, nextItem, run, onError])
+  }, [content, nextItem, run, onError, state])
 
   // ปิดโหวตเลือกโหมด แล้วเริ่มเกม 1 ตามเสียงข้างมาก (เสมอ → tie=true ให้ Host เลือกเอง)
   const [tie, setTie] = useState(false)
@@ -79,7 +83,7 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
   else if (phase === 'closed' || phase === 'revealing') {
     const lbl = nextRevealLabel(rv)
     if (lbl) primary = { label: lbl, act: () => run('admin_reveal_next') }
-    else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? 'โจทย์เงาถัดไป' : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most', !!round?.elim) }
+    else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? (nextItem('shadow') ? 'โจทย์เงาถัดไป' : 'สรุปคะแนน') : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most', !!round?.elim) }
   }
   return { busy, run, primary, startNext, nextItem, content, finishMode, tie }
 }
@@ -127,6 +131,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
         {phase === 'voting' && <button disabled={busy} onClick={() => confirmRun('ข้ามคำถามนี้? (ไม่นับผล)', 'admin_skip_round')} className={b}><SkipForward size={16} /> ข้ามคำถาม</button>}
         {phase !== 'lobby' && phase !== 'ended' && <button disabled={busy} onClick={() => run('admin_set_phase', { p_phase: 'lobby' })} className={b}><Pause size={16} /> กลับหน้ารอ</button>}
         {phase !== 'leaderboard' && phase !== 'ended' && <button disabled={busy} onClick={() => run('admin_set_phase', { p_phase: 'leaderboard' })} className={b}><Trophy size={16} /> ตารางคะแนน</button>}
+        {phase !== 'ended' && <button disabled={busy} onClick={() => confirmRun('จบเกมเลยไหม? จอจะขึ้นสรุปคะแนนสุดท้าย (เปิดเล่นต่อทีหลังได้)', 'admin_set_phase', { p_phase: 'ended' })} className={`${b} btn-hot`}><Square size={16} /> จบเกม · สรุปคะแนน</button>}
         {collapsible && <button onClick={() => setOpen((o) => !o)} className={`${b} btn-ink ml-auto`}>{open ? <><ChevronDown size={16} /> ย่อ</> : <><ChevronUp size={16} /> จัดการ</>}</button>}
       </div>
 
