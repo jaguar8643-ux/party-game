@@ -94,11 +94,6 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
       await reload()
     } catch (e) { notify(errMsg(e)) }
   }
-  const autoShadow = async () => {
-    const src = url('photo')
-    if (!src) { notify('อัปโหลดรูปก่อน'); return }
-    try { pick('shadow', await makeSilhouette(src)) } catch (e) { notify(errMsg(e)) }
-  }
 
   return (
     <div className={`p-4 ${dirty ? 'card ring-4 ring-[#ff4d4d]' : 'card'}`}>
@@ -110,11 +105,9 @@ function PersonCard({ person, notify, reload }: { person: Person; notify: (m: st
         <button disabled={!dirty || busy} onClick={save} className="btn btn-hot px-4 py-2 rounded-xl font-bold text-sm">{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>
         <button onClick={del} className="btn btn-hot px-3 py-2 text-sm"><Trash2 size={16} /> ลบคนนี้</button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <MediaSlot title="รูปโปรไฟล์ (โชว์ตอนเฉลยเกม 1)" kind="image" url={url('photo')} onPick={(f) => pick('photo', f)} onClear={() => clear('photo')} name={p.name} />
-        <MediaSlot title="รูปเงา (ใช้เฉพาะเกม 2 แบบทายเพื่อน)" kind="shadow" url={url('shadow')} onPick={(f) => pick('shadow', f)} onClear={() => clear('shadow')} name={p.name}
-          extra={<button onClick={autoShadow} className="text-xs underline opacity-70 font-semibold" title="ใช้ได้ดีกับรูป PNG พื้นหลังใส">สร้างจากรูปโปรไฟล์</button>} />
-        <MediaSlot title="เสียงประจำตัว (ตอนเฉลยเกม 1)" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={p.name} />
+        <MediaSlot title="เสียงประจำตัว (เฉลยเกม 1 และเกม 2 แบบทายเพื่อน)" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={p.name} />
       </div>
       <div className="card-sm p-3 mt-3">
         <div className="flex flex-wrap items-center gap-2 mb-2">

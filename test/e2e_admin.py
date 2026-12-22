@@ -20,21 +20,33 @@ async def main():
         for i in range(6):
             card=cards.nth(i); inputs=card.locator('input[type=file]')
             await inputs.nth(0).set_input_files(f'assets/photo{i}.png')
-            if i==5:
-                await card.locator('button:has-text("สร้างจากรูปโปรไฟล์")').click(); await page.wait_for_timeout(500)
-            else:
-                await inputs.nth(1).set_input_files(f'assets/shadow{i}.png')
-            if i<2: await inputs.nth(2).set_input_files(f'assets/voice{i}.wav')
+            if i<2: await inputs.nth(1).set_input_files(f'assets/voice{i}.wav')
             if i==0:
                 await card.locator('input[type=file][multiple]').set_input_files(['assets/photo2.png','assets/photo3.png','assets/photo4.png'])
                 await page.wait_for_timeout(300)
                 await page.screenshot(path='shots/a1-person-preview.png')
             await card.locator('button:has-text("บันทึก")').click()
             await page.wait_for_selector(f'text=บันทึก {NAMES[i]} แล้ว'); await page.wait_for_timeout(300)
-        print('✓ uploaded photo/shadow(/voice) for 6 people via UI (1 shadow auto-generated, 3 extra photos for บอส)')
+        assert await cards.nth(0).locator('text=รูปเงา').count() == 0
+        print('✓ uploaded photo(/voice) for 6 people via UI (3 extra photos for บอส); People tab has no shadow slot')
         await page.screenshot(path='shots/a2-people.png')
-        await page.click('button:has-text("เกม 2: เงา")'); await page.click('button:has-text("ให้ทุกคนที่มีรูปเงา")')
-        await page.wait_for_selector('text=เพิ่ม 6 โจทย์'); await page.wait_for_timeout(500); print('✓ 6 "guess the friend" shadow rounds created')
+        await page.click('button:has-text("เกม 2: เงา")'); await page.wait_for_timeout(500)
+        for i in range(6):
+            await page.click('button:has-text("เพิ่มโจทย์ใหม่")'); await page.wait_for_timeout(300)
+            nw = page.locator('div.card.p-4', has_text='โจทย์ใหม่').first
+            await nw.locator('button:has-text("ทายเพื่อน")').click()
+            await nw.locator('select').nth(1).select_option(label=NAMES[i])
+            if i == 0:
+                # รูปของเพื่อนในแท็บบุคคลต้องไม่โผล่มาในโจทย์ (ไม่ลิงก์กัน)
+                assert await nw.locator('img').count() == 0, 'puzzle borrowed photo from People tab'
+            fi = nw.locator('input[type=file]')
+            await fi.nth(1).set_input_files(f'assets/photo{i}.png')
+            if i == 5:
+                await nw.locator('button:has-text("สร้างจากรูปเฉลย")').click(); await page.wait_for_timeout(600)
+            else:
+                await fi.nth(0).set_input_files(f'assets/shadow{i}.png')
+            await nw.locator('button:has-text("บันทึก")').click(); await page.wait_for_selector('text=บันทึกโจทย์แล้ว'); await page.wait_for_timeout(700)
+        print('✓ 6 "guess the friend" puzzles created with their own shadow/photo (1 shadow auto-generated); no photos borrowed from People')
         await page.click('button:has-text("เพิ่มโจทย์ใหม่")'); await page.wait_for_timeout(300)
         nw = page.locator('div.card.p-4', has_text='โจทย์ใหม่').first
         fi = nw.locator('input[type=file]')

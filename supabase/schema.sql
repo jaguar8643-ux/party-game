@@ -548,7 +548,7 @@ begin
            p.extra_photos as p_extras into s
       from public.shadow_rounds sr left join public.people p on p.id = sr.person_id where sr.id = p_item;
     if s.id is null then raise exception 'shadow_not_found'; end if;
-    if coalesce(s.shadow_path, s.p_shadow) is null then raise exception 'shadow_image_missing'; end if;
+    if s.shadow_path is null then raise exception 'shadow_image_missing'; end if;
     if jsonb_array_length(s.choices) >= 2 then                         -- โจทย์แบบตัวเลือก
       if s.correct < 0 or s.correct >= jsonb_array_length(s.choices) then raise exception 'shadow_answer_missing'; end if;
     elsif s.person_id is null then raise exception 'shadow_answer_missing';   -- โหมดทายเพื่อนต้องมีคนเฉลย
@@ -559,8 +559,8 @@ begin
             coalesce(nullif(btrim(s.prompt), ''), case when jsonb_array_length(s.choices) >= 2 then 'เงานี้คืออะไร?' else 'เงานี้คือใคร?' end),
             case when jsonb_array_length(s.choices) >= 2 then null else s.person_id end,
             case when jsonb_array_length(s.choices) >= 2 then coalesce(nullif(btrim(s.answer_text), ''), s.choices->>s.correct) else s.p_name end,
-            coalesce(s.shadow_path, s.p_shadow), coalesce(s.photo_path, s.p_photo), coalesce(s.voice_path, s.p_voice),
-            case when jsonb_array_length(s.extra_photos) > 0 then s.extra_photos else coalesce(s.p_extras, '[]'::jsonb) end,
+            s.shadow_path, s.photo_path, coalesce(s.voice_path, s.p_voice),   -- รูปของโจทย์เองเท่านั้น เสียงใช้ของเพื่อนได้
+            coalesce(s.extra_photos, '[]'::jsonb),
             case when jsonb_array_length(s.choices) >= 2 then s.choices else '[]'::jsonb end,
             case when jsonb_array_length(s.choices) >= 2 then s.correct end,
             s.time_limit, now() + make_interval(secs => s.time_limit))
@@ -798,10 +798,10 @@ create or replace function public.admin_list_shadows() returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
   perform public._require_admin();
-  -- shadow_path/photo_path ที่ส่งออก = ของโจทย์เอง ถ้าไม่มีใช้ของคน (โหมดทายเพื่อน)
+  -- รูปเงา/รูปเฉลย = ของโจทย์เองเท่านั้น (ไม่ดึงรูปจากแท็บบุคคล) ส่วนเสียงถ้าไม่ใส่ใช้เสียงประจำตัวของเพื่อนคนนั้น
   return (select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('person_name', p.name,
             'own_shadow_path', s.shadow_path, 'own_photo_path', s.photo_path, 'own_voice_path', s.voice_path,
-            'shadow_path', coalesce(s.shadow_path, p.shadow_path), 'photo_path', coalesce(s.photo_path, p.photo_path),
+            'shadow_path', s.shadow_path, 'photo_path', s.photo_path,
             'voice_path', coalesce(s.voice_path, p.voice_path))
             order by s.sort, s.created_at), '[]'::jsonb)
           from public.shadow_rounds s left join public.people p on p.id = s.person_id);

@@ -64,7 +64,12 @@ for i in (0, 5):
     call(ADMIN, "admin_save_person", p=json.dumps({"id": people[i], "name": names[i], "photo_path": f"people/{names[i]}.png", "shadow_path": f"people/{names[i]}-s.png", "voice_path": f"people/{names[i]}.mp3", "extra_photos": [f"people/extra-{i}-a.png", f"people/extra-{i}-b.png"]}))
 ok(len([x for x in call(ADMIN, "admin_list_people") if x["extra_photos"]]) == 2, "extra photos saved for 2 people")
 qs = call(ADMIN, "admin_list_questions"); ok(len(qs) == 8, "8 sample questions seeded")
-shadow = call(ADMIN, "admin_save_shadow", p=json.dumps({"person_id": people[5], "time_limit": 20}))
+unlinked = call(ADMIN, "admin_save_shadow", p=json.dumps({"person_id": people[5], "time_limit": 20}))   # ไม่ใส่รูปเอง
+shadow = call(ADMIN, "admin_save_shadow", p=json.dumps({"person_id": people[5], "time_limit": 20, "own_shadow_path": "shadows/p5-s.png",
+              "own_photo_path": "shadows/p5.png", "extra_photos": ["shadows/extra-5-a.png", "shadows/extra-5-b.png"]}))
+lst = {x["id"]: x for x in call(ADMIN, "admin_list_shadows")}
+ok(lst[unlinked]["shadow_path"] is None and lst[unlinked]["photo_path"] is None and lst[unlinked]["voice_path"] == "people/เพื่อน05.mp3",
+   "guess-friend puzzle does not borrow the person's photos, only the voice")
 
 print("== joining (29 concurrent)")
 room = call(ADMIN, "admin_create_room", p_max=29)["code"]
@@ -148,12 +153,13 @@ r = rv(); ok(r["no_votes"] and r["total_steps"] == 0, "round with no votes handl
 ok(err(players[5], "submit_vote", p_code=room, p_round_id=rid, p_target=people[1]) == "voting_closed", "vote on an old round rejected")
 
 print("== GAME 2: shadow")
+ok(err(ADMIN, "admin_start_round", p_code=room, p_game="shadow", p_item=unlinked) == "shadow_image_missing", "puzzle without its own shadow can't start")
 call(ADMIN, "admin_start_round", p_code=room, p_game="shadow", p_item=shadow)
 st = call(players[0], "get_state", p_code=room); rid3 = st["round"]["id"]; blob = json.dumps(st)
-ok(st["round"]["game"] == "shadow" and st["round"]["shadow_path"] == "people/เพื่อน05-s.png", "players see the silhouette")
+ok(st["round"]["game"] == "shadow" and st["round"]["shadow_path"] == "shadows/p5-s.png", "players see the silhouette")
 ok("admin" not in st and "stickers" in st, "players get sticker list but never the host's photo/voice preload list")
 ok(len(call(ADMIN, "get_state", p_code=room)["admin"]["media"]) == 29, "host gets all 29 photos/voices to preload")
-ok(people[5] not in json.dumps(st["round"]) and "เพื่อน05.png" not in blob and ".mp3" not in blob, "answer/photo/voice not leaked during voting")
+ok(people[5] not in json.dumps(st["round"]) and "shadows/p5.png" not in blob and ".mp3" not in blob, "answer/photo/voice not leaked during voting")
 # 10 correct (players 0..9 vote people[5]), 15 wrong
 for i in range(25):
     call(players[i], "submit_vote", p_code=room, p_round_id=rid3, p_target=people[5] if i < 10 else people[7])
@@ -172,6 +178,7 @@ ts = [threading.Thread(target=lambda i=i: res.append(call(players[i], "get_state
 st = call(players[0], "get_state", p_code=room); rv3 = st["round"]["reveal"]
 ok(rv3["status"] == "shown" and rv3["answer"]["id"] == people[5] and rv3["answer"]["name"] == "เพื่อน05", "reveal shows correct person")
 ok(len(rv3["answer"]["extra_photos"]) == 2, "shadow reveal includes extra photos")
+ok(rv3["answer"]["photo_path"] == "shadows/p5.png" and rv3["answer"]["voice_path"] == "people/เพื่อน05.mp3", "reveal uses the puzzle's own photo + the friend's voice")
 ok(rv3["correct_count"] == 10 and rv3["my_correct"] is True, "correct count = 10; player 0 marked correct")
 ok(call(players[15], "get_state", p_code=room)["round"]["reveal"]["my_correct"] is False, "wrong guess marked wrong")
 scores = call(ADMIN, "get_state", p_code=room)["admin"]["scores"]

@@ -22,12 +22,6 @@ export default function ShadowsTab({ notify }: { notify: (m: string) => void }) 
   }
   useEffect(() => { void load() }, [])
 
-  const addAllPeople = async () => {
-    const used = new Set((list ?? []).map((s) => s.person_id).filter(Boolean))
-    const todo = people.filter((p) => p.shadow_path && !used.has(p.id))
-    for (const p of todo) await rpc('admin_save_shadow', { p: { person_id: p.id, time_limit: 20, enabled: true, choices: [] } })
-    notify(`เพิ่ม ${todo.length} โจทย์`); await load()
-  }
   const move = async (i: number, d: -1 | 1) => {
     if (!list) return
     const a = list[i], b = list[i + d]; if (!b) return
@@ -42,7 +36,6 @@ export default function ShadowsTab({ notify }: { notify: (m: string) => void }) 
         <b> ตัวเลือกที่พิมพ์เอง</b> (เช่น เงาดูเหมือนโน้ตบุ๊ก แต่จริง ๆ เป็นจอทีวี + คีย์บอร์ด) หรือ <b>ทายว่าเป็นเพื่อนคนไหน</b></p>
       <div className="flex flex-wrap gap-2">
         <button disabled={!!draft} onClick={() => setDraft({ choices: ['', '', ''], correct: 0, time_limit: 20, enabled: true, extra_photos: [] })} className="btn btn-hot px-4 py-2"><Plus size={18} /> เพิ่มโจทย์ใหม่</button>
-        <button onClick={addAllPeople} className="btn px-4 py-2 text-sm"><Users size={16} /> เพิ่มโจทย์ "ทายเพื่อน" ให้ทุกคนที่มีรูปเงา</button>
       </div>
       {draft && <Puzzle key="new" s={draft} index={-1} people={people} notify={notify} reload={async () => { setDraft(null); await load() }} onCancel={() => setDraft(null)} />}
       {list.length === 0 && !draft && <div className="font-semibold">ยังไม่มีโจทย์</div>}
@@ -71,7 +64,8 @@ function Puzzle({ s, index, people, notify, reload, move, last, onCancel }: any)
   const dirty = isNew || JSON.stringify(d) !== JSON.stringify(init()) || Object.keys(files).length > 0 || extraFiles.length > 0
 
   const own = (k: Slot) => d[`own_${k}_path`] as string | null | undefined
-  const fallback = (k: Slot) => (d.mode === 'person' && person ? person[`${k}_path`] : null)
+  // รูปไม่ดึงจากแท็บบุคคล (คนละรูปกัน) ดึงแค่เสียงประจำตัวของเพื่อนคนนั้น
+  const fallback = (k: Slot) => (k === 'voice' && d.mode === 'person' && person ? person.voice_path : null)
   const url = (k: Slot) => previews[k] ?? mediaUrl(own(k) ?? fallback(k))
   const pick = (k: Slot, f: File | Blob, name = 'shadow.png') => {
     const file = f instanceof File ? f : new File([f], name, { type: f.type })
@@ -148,7 +142,7 @@ function Puzzle({ s, index, people, notify, reload, move, last, onCancel }: any)
         <MediaSlot title="รูปเฉลย" kind="image" url={url('photo')} onPick={(f) => pick('photo', f)} onClear={() => clear('photo')} name={answerName} />
         <MediaSlot title="เสียงตอนเฉลย" kind="audio" url={url('voice')} onPick={(f) => pick('voice', f)} onClear={() => clear('voice')} name={answerName} />
       </div>
-      {d.mode === 'person' && <div className="text-xs font-semibold opacity-70">ช่องไหนไม่ใส่ จะใช้รูป/เสียงของเพื่อนคนนั้นจากแท็บ "บุคคล" แทน</div>}
+      {d.mode === 'person' && <div className="text-xs font-semibold opacity-70">รูปเงาและรูปเฉลยต้องใส่ในโจทย์นี้เอง ส่วนเสียงถ้าไม่ใส่ จะใช้เสียงประจำตัวของเพื่อนที่เป็นคำตอบจากแท็บ "บุคคล"</div>}
 
       <div className="card-sm p-3">
         <div className="flex items-center gap-2 mb-2">
@@ -192,7 +186,7 @@ function Puzzle({ s, index, people, notify, reload, move, last, onCancel }: any)
           <span className="text-sm font-bold">เพื่อนที่เป็นคำตอบ</span>
           <select value={d.person_id ?? ''} onChange={(e) => setD({ ...d, person_id: e.target.value || null })} className="input py-1.5">
             <option value="">— เลือก —</option>
-            {people.map((p: any) => <option key={p.id} value={p.id}>{p.name}{p.shadow_path ? '' : ' (ไม่มีรูปเงา)'}</option>)}
+            {people.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <span className="text-xs opacity-70 font-semibold">ผู้เล่นจะเลือกจากชื่อเพื่อนทุกคน</span>
         </div>
