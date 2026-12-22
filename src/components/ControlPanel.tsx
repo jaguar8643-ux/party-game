@@ -76,9 +76,35 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
   const onlineCount = state.players.filter((p: any) => p.online).length
   const b = 'btn px-3 py-2 text-sm'
   const confirmRun = (msg: string, fn: string, args = {}) => { if (confirm(msg)) void run(fn, args) }
+  // เลือกโหมดเกม 1 ก่อนเริ่ม: null = ปิดอยู่, { item } = เปิดหน้าต่าง (item ว่าง = สุ่มข้อ)
+  const [modePick, setModePick] = useState<{ item?: string } | null>(null)
+  const startMost = (elim: boolean) => {
+    const item = modePick?.item
+    setModePick(null)
+    if (item) void run('admin_start_round', { p_game: 'most', p_item: item, p_elim: elim })
+    else void startNext('most', elim)
+  }
 
   return (
     <div className="space-y-3 text-left">
+      {modePick && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-4" onClick={() => setModePick(null)}>
+          <div className="card w-full max-w-2xl p-6 space-y-4 pop-in" style={{ background: '#fff' }} onClick={(e) => e.stopPropagation()}>
+            <div className="text-2xl font-extrabold text-center">เกม 1 จะเล่นแบบไหน?</div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <button disabled={busy} onClick={() => startMost(false)} className="btn btn-sun p-5 flex-col gap-1 text-left items-start">
+                <span className="text-xl font-extrabold">โหวตได้ทุกคน</span>
+                <span className="text-sm font-semibold opacity-80">คนที่ชนะไปแล้ว ยังโดนโหวตได้อีกเรื่อยๆ</span>
+              </button>
+              <button disabled={busy} onClick={() => startMost(true)} className="btn btn-bubble p-5 flex-col gap-1 text-left items-start">
+                <span className="text-xl font-extrabold">ชนะแล้วหายไป</span>
+                <span className="text-sm font-semibold opacity-80">คนที่ได้อันดับ 1 จะโหวตซ้ำไม่ได้ในข้อต่อๆ ไป</span>
+              </button>
+            </div>
+            <button onClick={() => setModePick(null)} className="btn w-full py-2">ยกเลิก</button>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="tag">ห้อง {code}</span>
         <span className="chip text-sm">{PHASE_TH[phase] ?? phase}</span>
@@ -89,8 +115,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
       <div className="flex flex-wrap gap-2 items-center">
         {primary && <button disabled={busy} onClick={primary.act} className="btn btn-hot px-5 py-2 text-base">{primary.label} <span className="text-xs opacity-75 font-semibold">[Space]</span></button>}
         {(phase === 'lobby' || phase === 'leaderboard') && <>
-          <button disabled={busy} onClick={() => startNext('most')} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
-          <button disabled={busy} onClick={() => startNext('most', true)} className={`${b} btn-bubble`}><Play size={16} /> เกม 1 แบบตัดคนชนะ</button>
+          <button disabled={busy} onClick={() => setModePick({})} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
           <button disabled={busy} onClick={() => startNext('shadow')} className={`${b} btn-sky`}><Play size={16} /> เกม 2: Who is this shadow?</button>
         </>}
         {phase === 'ended' && <button disabled={busy} onClick={() => confirmRun('เปิดห้องใหม่และรีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reopen_room', { p_reset_scores: true })} className={b}><RotateCcw size={16} /> เล่นใหม่ (รีเซ็ตคะแนน)</button>}
@@ -123,8 +148,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
               <div key={q.id} className={`card-sm flex items-center gap-2 px-3 py-1.5 ${q.enabled ? '' : 'opacity-50'}`} style={{ boxShadow: '2px 2px 0 #111' }}>
                 <span className="w-16 text-xs font-bold">{played.has(q.id) ? 'เล่นแล้ว' : ''}</span>
                 <span className="flex-1 text-sm font-semibold">{q.text} <span className="opacity-60">· {q.time_limit} วิ{q.enabled ? '' : ' · ปิดใช้งาน'}</span></span>
-                <button disabled={busy} onClick={() => run('admin_start_round', { p_game: 'most', p_item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
-                <button disabled={busy} onClick={() => run('admin_start_round', { p_game: 'most', p_item: q.id, p_elim: true })} className="btn btn-bubble px-2 py-0.5 text-xs">แบบตัด</button>
+                <button disabled={busy} onClick={() => setModePick({ item: q.id })} className="btn btn-hot px-3 py-0.5 text-sm">เล่น</button>
               </div>
             )))}
           {tab === 'shadow' && (content.shadows.length === 0
