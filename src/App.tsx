@@ -8,6 +8,7 @@ import { Screen, Spinner } from './components/ui'
 // โหลดหน้าจอหลัก/หลังบ้านเฉพาะตอนใช้ → มือถือผู้เล่นโหลดเร็วขึ้น
 const Host = lazy(() => import('./pages/Host'))
 const Admin = lazy(() => import('./pages/Admin'))
+const Draw = lazy(() => import('./pages/Draw'))
 
 function NotConfigured() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/host" element={<Host />} />
         <Route path="/host/:code" element={<Host />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/draw" element={<Draw />} />
         <Route path="*" element={<Home />} />
       </Routes>
       </Suspense>

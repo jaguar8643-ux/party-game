@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gamepad2, Ghost, ImageIcon, LogOut, MessageCircleQuestion, Monitor, Settings, Users, Volume2 } from 'lucide-react'
+import { Gamepad2, Ghost, ImageIcon, LogOut, MessageCircleQuestion, Monitor, Settings, Users, Volume2, Dices } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { Marquee, Screen, Toast } from '../components/ui'
 import { supabase } from '../lib/supabase'
@@ -37,6 +37,7 @@ function Dashboard() {
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="shout shout-sun text-5xl flex-1" style={{ transform: 'rotate(-1.5deg)' }}>หลังบ้าน</h1>
           <Link to="/host" className="btn px-3 py-2 text-sm"><Monitor size={16} /> จอหลัก</Link>
+          <Link to="/draw" className="btn btn-sun px-3 py-2 text-sm"><Dices size={16} /> สุ่มชื่อจับรางวัล</Link>
           <button onClick={async () => { await supabase.auth.signOut(); location.reload() }} className="btn px-3 py-2 text-sm"><LogOut size={16} /> ออกจากระบบ</button>
         </header>
         <nav className="flex gap-2 overflow-x-auto no-scrollbar pb-2 pr-2">

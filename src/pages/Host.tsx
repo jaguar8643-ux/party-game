@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, LayoutDashboard, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
+import { Check, Dices, LayoutDashboard, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { ControlPanel, useHostActions } from '../components/ControlPanel'
 import {
@@ -35,7 +35,8 @@ function RoomPicker() {
       <div className="flex-1 p-6 grid place-items-center">
         <div className="w-full max-w-xl space-y-6">
           <h1 className="shout text-6xl text-center stamp" style={{ ['--r' as any]: '-2deg' }}>จอหลัก</h1>
-          <div className="text-center"><Link to="/admin" className="btn px-4 py-2"><LayoutDashboard size={18} /> กลับหน้าหลังบ้าน</Link></div>
+          <div className="flex justify-center gap-2 flex-wrap"><Link to="/admin" className="btn px-4 py-2"><LayoutDashboard size={18} /> กลับหน้าหลังบ้าน</Link>
+            <Link to="/draw" className="btn btn-hot px-4 py-2"><Dices size={18} /> สุ่มชื่อจับรางวัล</Link></div>
           <div className="card p-5 space-y-3">
             <div className="font-extrabold text-lg">สร้างห้องใหม่</div>
             <div className="flex gap-2 items-center">

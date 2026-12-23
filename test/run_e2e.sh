@@ -10,3 +10,4 @@ pkill -f fake-supabase.mjs; sleep 0.5; (nohup node fake-supabase.mjs > /tmp/fake
 (cd .. && cp .env.test.local .env.local && npx vite build --mode test >/dev/null 2>&1; rm .env.local)
 python3 e2e_admin.py 2>&1 | grep -E "✓|ERRORS|Error"
 python3 e2e_game.py 2>&1 | grep -v -E "agent-proxy|accounts.google|If a host|Allowed domains|Use the Read"
+python3 e2e_draw.py 2>&1 | grep -v -E "agent-proxy|accounts.google|If a host|Allowed domains|Use the Read"
