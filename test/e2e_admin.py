@@ -65,8 +65,20 @@ async def main():
         await page.screenshot(path='shots/a4-questions.png')
         await page.click('nav button:has-text("เสียง")'); await page.wait_for_timeout(500)
         row=page.locator('div.p-3.card-sm', has_text='อันดับ 3 — ตอนเปิดเผยรูป')
-        await row.locator('input[type=file]').set_input_files('assets/voice1.wav')
-        await row.locator('button:has-text("บันทึก")').click(); await page.wait_for_selector('text=บันทึกเสียงแล้ว'); print('✓ custom sound uploaded')
+        await row.locator('input[type=file]').set_input_files(['assets/voice1.wav','assets/voice0.wav'])
+        await row.locator('button:has-text("บันทึก 2 ไฟล์")').click(); await page.wait_for_selector('text=บันทึกเสียงแล้ว (2 ไฟล์)')
+        await row.locator('input[type=file]').set_input_files('assets/voice0.wav')
+        await row.locator('button:has-text("บันทึก 1 ไฟล์")').click(); await page.wait_for_selector('text=บันทึกเสียงแล้ว (3 ไฟล์)')
+        assert await row.locator('text=ใช้ไฟล์ที่อัปโหลด 3 ไฟล์ (สุ่มเล่น)').count()==1
+        page.once('dialog', lambda d: asyncio.ensure_future(d.accept()))
+        await row.locator('button[title="ลบไฟล์นี้"]').first.click(); await page.wait_for_selector('text=ลบไฟล์เสียงแล้ว')
+        assert await row.locator('text=ใช้ไฟล์ที่อัปโหลด 2 ไฟล์ (สุ่มเล่น)').count()==1
+        r1=page.locator('div.p-3.card-sm', has_text='อันดับ 1 — ตอนเปิดเผยรูป')
+        await r1.locator('input[type=file]').set_input_files('assets/voice1.wav')
+        await r1.locator('button:has-text("บันทึก 1 ไฟล์")').click(); await page.wait_for_selector('text=บันทึกเสียงแล้ว (1 ไฟล์)')
+        await page.reload(); await page.click('nav button:has-text("เสียง")'); await page.wait_for_timeout(600)
+        assert await row.locator('text=ใช้ไฟล์ที่อัปโหลด 2 ไฟล์').count()==1 and await r1.locator('text=ใช้ไฟล์ที่อัปโหลด 1 ไฟล์').count()==1
+        print('✓ multiple reveal sounds per slot: upload 2+1, delete 1, other slot kept, survives reload')
         await page.screenshot(path='shots/a5-sounds.png')
         await page.click('nav button:has-text("สติกเกอร์มีม")'); await page.wait_for_timeout(500)
         await page.screenshot(path='shots/a6-stickers-empty.png')

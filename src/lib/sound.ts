@@ -23,10 +23,19 @@ export const SOUND_KEYS: { key: string; label: string; loop?: boolean }[] = [
 
 type Stopper = () => void
 
+/** ค่าที่เก็บในฐานข้อมูล: แบบเก่าเป็น path เดียว แบบใหม่เป็นรายการ path */
+export type SoundValue = string | string[] | null | undefined
+export function soundPaths(v: SoundValue): string[] {
+  if (!v) return []
+  return (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string' && x)
+}
+
 class SoundManager {
   ctx: AudioContext | null = null
   master: GainNode | null = null
-  custom: Record<string, string> = {}
+  /** ไฟล์เสียงที่อัปโหลด: 1 key ใส่ได้หลายไฟล์ ตอนเล่นจะสุ่มมา 1 ไฟล์ */
+  custom: Record<string, string[]> = {}
+  private lastPick: Record<string, string> = {}
   active = new Map<string, Stopper>()
   buffers = new Map<string, AudioBuffer>()
   loading = new Set<string>()
@@ -71,18 +80,31 @@ class SoundManager {
     return () => { try { src.stop() } catch { /* */ } }
   }
 
-  setCustom(map: Record<string, string | null> | null | undefined) {
-    const next: Record<string, string> = {}
-    for (const [k, p] of Object.entries(map || {})) { const u = mediaUrl(p); if (u) next[k] = u }
+  setCustom(map: Record<string, SoundValue> | null | undefined) {
+    const next: Record<string, string[]> = {}
+    for (const [k, v] of Object.entries(map || {})) {
+      const urls = soundPaths(v).map((p) => mediaUrl(p)).filter(Boolean) as string[]
+      if (urls.length) next[k] = urls
+    }
     this.custom = next
-    this.preload(Object.values(next))
+    this.preload(Object.values(next).flat())
+  }
+
+  /** สุ่มไฟล์ของ key นี้ (ไม่ซ้ำกับครั้งก่อน ถ้ามีมากกว่า 1 ไฟล์) */
+  private pick(key: string): string | undefined {
+    const list = this.custom[key]
+    if (!list?.length) return undefined
+    const pool = list.length > 1 ? list.filter((u) => u !== this.lastPick[key]) : list
+    const u = pool[Math.floor(Math.random() * pool.length)]
+    this.lastPick[key] = u
+    return u
   }
 
   /** เล่นเสียงตาม key; คืนฟังก์ชันหยุด */
   play(key: string, opts: { loop?: boolean; gain?: number } = {}): Stopper {
     this.stop(key)
     let stopper: Stopper = () => {}
-    const url = this.custom[key]
+    const url = this.pick(key)
     const buf = url ? this.buffers.get(url) : undefined
     if (buf && this.ctx && this.master) {
       this.unlock()
