@@ -167,6 +167,7 @@ create table if not exists public.mode_votes (
 alter table public.mode_votes    enable row level security;
 -- สุ่มจับรางวัล (ผูกกับรายชื่อแท็บบุคคล + ห้องเกม)
 alter table public.rooms add column if not exists draw_active boolean not null default false;
+alter table public.people add column if not exists draw_label text;   -- ชื่อที่ขึ้นในวงล้อสุ่มรางวัล (เช่น ก-ฮ) ใช้แค่โหมดสุ่มรางวัล
 create table if not exists public.draw_wins (
   id         uuid primary key default gen_random_uuid(),
   room_id    uuid not null references public.rooms(id) on delete cascade,
@@ -355,7 +356,7 @@ begin
 
   -- สุ่มจับรางวัล: ผู้เล่นเห็นชื่อคนที่โดนสุ่มหลังวงล้อหยุด (show_at) เท่านั้น ส่วน Host เห็นก่อนเพื่อหมุนวงล้อให้ตรง
   if r.draw_active and r.phase = 'lobby' then
-    select w.*, p.name, p.photo_path, p.extra_photos into dl
+    select w.*, p.name, coalesce(nullif(btrim(p.draw_label), ''), p.name) as label, p.photo_path, p.extra_photos into dl
       from public.draw_wins w join public.people p on p.id = w.person_id
      where w.room_id = r.id order by w.created_at desc limit 1;
     v_turn := case when dl.id is not null and now() >= dl.show_at then dl.person_id end;   -- คนที่ได้ล่าสุด = คนกดสุ่มตาต่อไป
@@ -364,7 +365,7 @@ begin
       'turn_name', (select name from public.people where id = v_turn),
       'turn_online', exists (select 1 from public.room_players x where x.room_id = r.id and x.person_id = v_turn and x.last_seen > now() - interval '15 seconds'),
       'my_turn', v_turn is not null and me.person_id is not null and me.person_id = v_turn,
-      'names', (select coalesce(jsonb_agg(p.name order by p.sort, p.name), '[]'::jsonb) from public.people p
+      'names', (select coalesce(jsonb_agg(coalesce(nullif(btrim(p.draw_label), ''), p.name) order by p.sort, p.name), '[]'::jsonb) from public.people p
                  where p.active and not exists (select 1 from public.draw_wins w where w.room_id = r.id and w.person_id = p.id and w.show_at <= now())),
       'left', (select count(*) from public.people p where p.active
                  and not exists (select 1 from public.draw_wins w where w.room_id = r.id and w.person_id = p.id)),
@@ -373,7 +374,7 @@ begin
                 'by_host', dl.drawn_by is null,
                 'by_name', (select display_name from public.room_players where id = dl.drawn_by))
               || case when now() >= dl.show_at or v_admin then jsonb_build_object(
-                'person_id', dl.person_id, 'name', dl.name, 'photo_path', dl.photo_path, 'extra_photos', coalesce(dl.extra_photos, '[]'::jsonb))
+                'person_id', dl.person_id, 'name', dl.name, 'label', dl.label, 'photo_path', dl.photo_path, 'extra_photos', coalesce(dl.extra_photos, '[]'::jsonb))
                  else '{}'::jsonb end end,
       'winners', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', p.name, 'person_id', p.id) order by w.created_at), '[]'::jsonb)
                     from public.draw_wins w join public.people p on p.id = w.person_id where w.room_id = r.id and w.show_at <= now()));
@@ -805,11 +806,21 @@ begin
     update public.people set name = btrim(p->>'name'), photo_path = nullif(p->>'photo_path', ''),
            shadow_path = nullif(p->>'shadow_path', ''), voice_path = nullif(p->>'voice_path', ''),
            extra_photos = coalesce(p->'extra_photos', extra_photos),
-           active = coalesce((p->>'active')::boolean, true), sort = coalesce((p->>'sort')::int, 0)
+           active = coalesce((p->>'active')::boolean, true), sort = coalesce((p->>'sort')::int, 0),
+           draw_label = case when p ? 'draw_label' then nullif(btrim(p->>'draw_label'), '') else draw_label end
      where id = (p->>'id')::uuid returning id into v_id;
     if v_id is null then raise exception 'not_found'; end if;
   end if;
   return v_id;
+end $$;
+
+-- ตั้งชื่อจับของขวัญทีละคน (ว่าง = ใช้ชื่อจริง)
+create or replace function public.admin_set_draw_label(p_id uuid, p_label text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public._require_admin();
+  update public.people set draw_label = nullif(btrim(p_label), '') where id = p_id;
+  if not found then raise exception 'not_found'; end if;
 end $$;
 
 create or replace function public.admin_delete_person(p_id uuid) returns void

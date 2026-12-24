@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import DrawLabels from '../admin/DrawLabels'
 import { ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trash2, Trophy, UserX, Users, Vote, Gift, Undo2, X } from 'lucide-react'
 import { errMsg, rpc } from '../lib/api'
 import { nextRevealLabel, revealFinished } from '../lib/reveal'
@@ -86,14 +87,14 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
     if (lbl) primary = { label: lbl, act: () => run('admin_reveal_next') }
     else if (revealFinished(rv) || rv?.no_votes) primary = { label: round?.game === 'shadow' ? (nextItem('shadow') ? 'โจทย์เงาถัดไป' : 'สรุปคะแนน') : 'คำถามถัดไป', act: () => startNext(round?.game ?? 'most', !!round?.elim) }
   }
-  return { busy, run, primary, startNext, nextItem, content, finishMode, tie }
+  return { busy, run, primary, startNext, nextItem, content, finishMode, tie, onError }
 }
 
 /** showAnswers=false บนจอโปรเจกเตอร์ เพื่อไม่ให้เฉลยโจทย์เงาหลุดขึ้นจอ */
 export function ControlPanel({ state, code, actions, showAnswers = false, collapsible = false, onDeleted }: any) {
-  const { busy, run, primary, startNext, content, finishMode, tie } = actions as ReturnType<typeof useHostActions>
+  const { busy, run, primary, startNext, content, finishMode, tie, onError } = actions as ReturnType<typeof useHostActions>
   const modeVote = state.mode_vote
-  const [tab, setTab] = useState<'most' | 'shadow' | 'players' | 'room'>('most')
+  const [tab, setTab] = useState<'most' | 'shadow' | 'players' | 'room' | 'draw'>('most')
   const [open, setOpen] = useState(!collapsible)
   const [max, setMax] = useState<number>(state.room.max_players)
   useEffect(() => setMax(state.room.max_players), [state.room.max_players])
@@ -144,7 +145,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
 
       {open && <>
         <div className="flex gap-1.5 flex-wrap">
-          {([['most', 'เกม 1 คำถาม'], ['shadow', 'เกม 2 เงา'], ['players', `ผู้เล่น (${state.players.length})`], ['room', 'ตั้งค่าห้อง']] as const).map(([k, l]) => (
+          {([['most', 'เกม 1 คำถาม'], ['shadow', 'เกม 2 เงา'], ['players', `ผู้เล่น (${state.players.length})`], ['draw', 'ชื่อจับของขวัญ'], ['room', 'ตั้งค่าห้อง']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`btn px-3 py-1 text-sm ${tab === k ? 'btn-ink' : ''}`}>{l}</button>
           ))}
           <button onClick={() => content.reload()} className="btn px-2 py-1 ml-auto" title="โหลดรายการใหม่"><RefreshCw size={15} /></button>
@@ -187,6 +188,7 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
                 <button onClick={() => confirmRun(`เอา ${p.name} ออกจากห้อง? (ชื่อนี้จะว่าง ให้คนที่ถูกต้องเลือกได้)`, 'admin_kick', { p_player: p.id })} className="btn btn-hot px-2 py-0.5 text-xs"><UserX size={14} /> เอาออก</button>
               </div>
             )))}
+          {tab === 'draw' && <DrawLabels notify={onError} compact />}
           {tab === 'room' && (
             <div className="space-y-3 text-sm font-semibold">
               <div className="flex items-center gap-2 flex-wrap">

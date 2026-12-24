@@ -67,7 +67,7 @@ export function DrawStage({ state, t }: { state: any; t: number }) {
         ? <Winner state={state} photos={photos} />
         : <div className="h-full flex flex-col items-center justify-center gap-[2.5vh] relative z-10">
             <div className="tag text-3xl" style={{ background: '#ffd23f', color: '#111' }}>{last ? 'กำลังสุ่ม…' : 'ใครจะได้ของขวัญ?'}</div>
-            <Reel names={d.names} winner={last?.name} lastId={last?.id} showAt={showAt} off={off} />
+            <Reel names={d.names} winner={last ? (last.label ?? last.name) : undefined} lastId={last?.id} showAt={showAt} off={off} />
             {!last && <div className="chip text-2xl">{d.left ? 'Host กดสุ่มคนแรก [Space]' : 'ยังไม่มีรายชื่อ เพิ่มในแท็บบุคคลก่อน'}</div>}
             {last && <div className="chip text-xl">{last.by_host ? 'Host เป็นคนกดสุ่ม' : `${last.by_name} เป็นคนกดสุ่ม`}</div>}
           </div>}
@@ -79,17 +79,19 @@ function Winner({ state, photos }: { state: any; photos: string[] }) {
   const d = state.draw, last = d.last
   const color = COLORS[(last.name?.length ?? 0) % COLORS.length]
   return (
-    <div className="h-full flex flex-col items-center justify-center gap-3 relative z-10 py-4 px-6 min-h-0">
-      <div className="tag text-4xl stamp shrink-0" style={{ background: '#ffd23f', color: '#111' }}>ยินดีด้วย!</div>
-      {/* ทุกรูปที่มีขึ้นพร้อมกัน เรียงเป็นแถวแบบโพลารอยด์ ไม่ซ้อนกัน */}
+    <div className="h-full flex flex-col items-center justify-center gap-2 relative z-10 pt-12 pb-2 px-2 min-h-0">
+      {/* ทุกรูปที่มีขึ้นพร้อมกัน เรียงเป็นแถวแบบโพลารอยด์ ไม่ซ้อนกัน · รูปใหญ่ ตัวหนังสือเล็ก */}
       {photos.length > 0 && <div className="flex-1 min-h-0 w-full relative z-10"><PolaroidRow urls={photos} seed={last.id} /></div>}
-      <div className="card px-12 py-4 stamp shrink-0 relative z-10" style={{ background: color, borderWidth: 6, boxShadow: '12px 12px 0 #111', ['--r' as any]: '-2deg', animationDelay: '.15s' }}>
-        <div className="font-black italic text-center leading-tight" style={{ fontSize: photos.length ? 'min(6vw, 10vh)' : 'min(11vw, 18vh)', color: '#111' }}>{last.name}</div>
+      <div className="flex items-center gap-3 shrink-0 relative z-10">
+        <span className="tag text-lg" style={{ background: '#ffd23f', color: '#111' }}>ยินดีด้วย!</span>
+        {last.label && last.label !== last.name && <span className="tag text-lg">{last.label} คือ</span>}
+        <div className="card px-6 py-1.5 stamp" style={{ background: color, borderWidth: 4, boxShadow: '6px 6px 0 #111', ['--r' as any]: '-2deg', animationDelay: '.15s' }}>
+          <div className="font-black italic text-center leading-tight" style={{ fontSize: photos.length ? 'min(3vw, 5.5vh)' : 'min(11vw, 18vh)', color: '#111' }}>{last.name}</div>
+        </div>
       </div>
-      <div className="text-lg font-bold shrink-0 relative z-10 opacity-80">ตัดชื่อ {last.name} ออกจากวงล้อแล้ว ไม่โดนซ้ำ</div>
-      <div className="chip text-2xl pop-in shrink-0 relative z-10" style={{ animationDelay: '.9s' }}>
+      <div className="chip text-base pop-in shrink-0 relative z-10" style={{ animationDelay: '.9s' }}>
         {d.left === 0 ? 'สุ่มครบทุกคนแล้ว!'
-          : d.turn_online ? <><Smartphone size={24} /> ตาของ {d.turn_name} กดสุ่มต่อบนมือถือเลย!</>
+          : d.turn_online ? <><Smartphone size={18} /> ตาของ {d.turn_name} กดสุ่มต่อบนมือถือเลย!</>
           : <>{d.turn_name} ไม่ได้อยู่ในเกม · Host กด Space สุ่มแทนได้</>}
       </div>
     </div>
@@ -145,7 +147,7 @@ function Reel({ names, winner, lastId, showAt, off }: { names: string[]; winner?
         <div className="absolute left-0 right-0" style={{ transform: `translateY(${-offset + ROW * 2}px)`, willChange: 'transform' }}>
           {strip.map((n, i) => (
             <div key={i} className="flex items-center justify-center font-black italic whitespace-nowrap px-6"
-              style={{ height: ROW, fontSize: Math.round(ROW * (spinning && i === center ? 0.58 : 0.47)), color: '#111', background: i % 2 ? '#fff' : '#fff7d6',
+              style={{ height: ROW, fontSize: Math.round(ROW * (spinning && i === center ? 0.58 : 0.47) * (n.length <= 2 ? 1.45 : 1)), color: '#111', background: i % 2 ? '#fff' : '#fff7d6',
                 opacity: !spinning && i > 4 ? 0 : 1 }}>
               <span className="truncate">{n}</span>
             </div>
@@ -165,13 +167,13 @@ function Reel({ names, winner, lastId, showAt, off }: { names: string[]; winner?
 function PolaroidRow({ urls, seed }: { urls: string[]; seed: string }) {
   const n = urls.length
   return (
-    <div className="h-full w-full flex items-center justify-center px-[3vw]" style={{ gap: n > 4 ? '2vw' : '3vw' }}>
+    <div className="h-full w-full flex items-center justify-center px-[1.5vw]" style={{ gap: n > 4 ? '1.2vw' : '2vw' }}>
       {urls.map((u, i) => (
-        <div key={u + i} className="h-full min-w-0 flex items-center justify-center" style={{ flex: '1 1 0', maxWidth: n === 1 ? '46vw' : n === 2 ? '38vw' : undefined }}>
+        <div key={u + i} className="h-full min-w-0 flex items-center justify-center" style={{ flex: '1 1 0', maxWidth: n === 1 ? '60vw' : n === 2 ? '46vw' : undefined }}>
           <img src={u} alt="" draggable={false} className="slap block bg-white"
-            style={{ maxWidth: '100%', maxHeight: '94%', width: 'auto', height: 'auto', objectFit: 'contain', boxSizing: 'border-box',
+            style={{ maxWidth: '100%', maxHeight: '97%', width: 'auto', height: 'auto', objectFit: 'contain', boxSizing: 'border-box',
               border: '10px solid #fff', borderBottomWidth: 34, outline: '3px solid #111', boxShadow: '10px 10px 0 #111',
-              ['--r' as any]: tilt(seed + i, 5), transform: `rotate(${tilt(seed + i, 5)})`, animationDelay: `${0.15 + i * 0.18}s` }} />
+              ['--r' as any]: tilt(seed + i, 3), transform: `rotate(${tilt(seed + i, 3)})`, animationDelay: `${0.15 + i * 0.18}s` }} />
         </div>
       ))}
     </div>

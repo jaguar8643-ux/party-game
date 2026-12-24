@@ -1,12 +1,13 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gamepad2, Ghost, ImageIcon, LogOut, MessageCircleQuestion, Monitor, Settings, Users, Volume2 } from 'lucide-react'
+import { Gamepad2, Ghost, ImageIcon, LogOut, MessageCircleQuestion, Monitor, Settings, Users, Volume2, Gift } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { Marquee, Screen, Toast } from '../components/ui'
 import { supabase } from '../lib/supabase'
 import PeopleTab from '../admin/People'
 import QuestionsTab from '../admin/Questions'
 import ShadowsTab from '../admin/Shadows'
+import DrawLabels from '../admin/DrawLabels'
 import SoundsTab from '../admin/Sounds'
 import StickersTab from '../admin/Stickers'
 import RoomsTab from '../admin/Rooms'
@@ -17,6 +18,7 @@ const TABS = [
   ['people', 'บุคคล', Users],
   ['questions', 'เกม 1: คำถาม', MessageCircleQuestion],
   ['shadows', 'เกม 2: เงา', Ghost],
+  ['draw', 'ชื่อจับของขวัญ', Gift],
   ['stickers', 'สติกเกอร์มีม', ImageIcon],
   ['sounds', 'เสียง', Volume2],
   ['settings', 'ตั้งค่า', Settings],
@@ -49,6 +51,7 @@ function Dashboard() {
           {tab === 'people' && <PeopleTab notify={notify} />}
           {tab === 'questions' && <QuestionsTab notify={notify} />}
           {tab === 'shadows' && <ShadowsTab notify={notify} />}
+          {tab === 'draw' && <DrawLabels notify={notify} />}
           {tab === 'stickers' && <StickersTab notify={notify} />}
           {tab === 'sounds' && <SoundsTab notify={notify} />}
           {tab === 'settings' && <SettingsTab notify={notify} />}

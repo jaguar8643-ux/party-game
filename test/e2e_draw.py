@@ -13,6 +13,15 @@ async def main():
         await host.wait_for_url('**/host/*'); code=host.url.rsplit('/',1)[1]
         ph=await (await b.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)).new_page(); watch(ph,'phone')
         await ph.goto(f'{BASE}/join/{code}'); await ph.click('button:has-text("บอส")'); await ph.click('button:has-text("ใช่ เข้าเกม!")'); await ph.wait_for_selector('text=เข้าห้องแล้ว')
+        await host.click('button:has-text("จัดการ")'); await host.click('button:has-text("ชื่อจับของขวัญ")')
+        host.once('dialog', lambda dlg: asyncio.ensure_future(dlg.accept()))
+        await host.click('button:has-text("ใส่ ก–ฮ ให้อัตโนมัติ")'); await host.wait_for_selector('text=บันทึกแล้ว')
+        inp=host.locator('label.card-sm', has_text='บอส').locator('input')
+        await inp.fill('ของขวัญพิเศษ'); await inp.press('Enter'); await asyncio.sleep(0.8)
+        assert psql("select draw_label from people where name='บอส'")=='ของขวัญพิเศษ'
+        assert psql("select draw_label from people where name='มิ้นท์'") in 'กขฃคฅฆงจฉชซฌญ'
+        print('✓ gift names (ก–ฮ auto + typed) saved from host panel')
+        await host.click('button:has-text("ย่อ")')
         await host.click('button:has-text("สุ่มจับรางวัล")')
         await host.wait_for_selector('text=Host กดสุ่มคนแรก'); await ph.wait_for_selector('text=รอ Host สุ่มคนแรก', timeout=8000)
         await host.screenshot(path='shots/d0-idle.png'); print('✓ draw opened on host + phone (names from People tab)')
@@ -22,6 +31,8 @@ async def main():
         room=psql(f"select id from rooms where code='{code}'")
         w1=psql(f"select p.name from draw_wins w join people p on p.id=w.person_id where w.room_id='{room}' order by w.created_at desc limit 1")
         await ph.wait_for_selector(f'text={w1}', timeout=8000)
+        lab=psql(f"select draw_label from people where name='{w1}'")
+        assert await host.locator(f'text={lab} คือ').count()==1, lab
         print('✓ host spin -> reel stops -> winner', w1, 'shown on host and phone')
         # บังคับให้ "บอส" เป็นคนเดียวที่เหลือ + อีก 1 คน เพื่อทดสอบปุ่มบนมือถือ
         psql(f"delete from draw_wins where room_id='{room}'")
@@ -44,6 +55,7 @@ async def main():
         await ph.click('button:has-text("ถึงตานายแล้ว!")', force=True)
         await host.wait_for_selector('text=บอส เป็นคนกดสุ่ม', timeout=8000); await ph.wait_for_selector('text=กำลังสุ่ม…')
         await host.wait_for_selector('text=ยินดีด้วย!', timeout=10000); await host.wait_for_selector('text=มิ้นท์')
+        await asyncio.sleep(1.2); await host.screenshot(path='shots/d4-label-reveal.png')
         await host.wait_for_selector('text=สุ่มครบทุกคนแล้ว!')
         print('✓ phone spin -> next winner revealed -> "สุ่มครบทุกคนแล้ว"')
         await host.click('button:has-text("ปิดสุ่มรางวัล")'); await ph.wait_for_selector('text=เข้าห้องแล้ว', timeout=8000)

@@ -307,6 +307,8 @@ def ff(): sql("update draw_wins set show_at = now() - interval '1 second' where 
 ok(err(players[0], "admin_start_draw", p_code=room) == "not_admin", "player cannot open the draw")
 ok(err(ADMIN, "draw_spin", p_code=room) == "draw_closed", "cannot spin before draw is opened")
 call(ADMIN, "admin_start_draw", p_code=room)
+ok(err(players[0], "admin_set_draw_label", p_id=people[0], p_label="ก") == "not_admin", "player cannot set draw labels")
+for k in range(len(names)): call(ADMIN, "admin_set_draw_label", p_id=people[k], p_label=f"ของขวัญ{k}")
 st = call(players[0], "get_state", p_code=room)["draw"]
 ok(st is not None and st["last"] is None and st["turn_person_id"] is None and st["left"] == len(names), "draw opened: nobody drawn, host has first turn")
 ok(err(players[0], "draw_spin", p_code=room) == "not_your_turn", "a player cannot spin on the host's turn")
@@ -316,6 +318,8 @@ pl = call(players[0], "get_state", p_code=room)["draw"]
 ad = call(ADMIN, "get_state", p_code=room)["draw"]
 ok("name" not in pl["last"] and "person_id" not in pl["last"] and pl["turn_person_id"] is None and pl["last"]["revealed"] is False, "players can't see the winner while spinning")
 ok(ad["last"]["name"] in names and isinstance(ad["last"]["extra_photos"], list) and ad["last"]["photo_path"], "host sees winner + photos to animate/preload")
+ok(ad["last"]["label"] == "ของขวัญ%d" % names.index(ad["last"]["name"]) and all(n.startswith("ของขวัญ") for n in ad["names"]), "reel uses draw labels, reveal has the real name")
+ok("label" not in pl["last"], "label hidden from players while spinning")
 ff()
 w1 = ad["last"]["person_id"]; i1 = people.index(w1)
 pl = call(players[0], "get_state", p_code=room)["draw"]
@@ -342,6 +346,9 @@ ok(err(ADMIN, "draw_spin", p_code=room) == "draw_empty", "then draw_empty")
 ok(err(players[0], "admin_draw_reset", p_code=room) == "not_admin", "player cannot reset the draw")
 call(ADMIN, "admin_draw_reset", p_code=room)
 ok(call(players[0], "get_state", p_code=room)["draw"]["left"] == len(names), "reset: everyone back in the pool")
+call(ADMIN, "admin_set_draw_label", p_id=people[0], p_label="  ")
+ok(sql("select draw_label from people where id = %s", people[0])[0][0] is None, "blank label = use real name")
+ok(not any(q.get("draw_label") for q in []) and call(players[0], "get_state", p_code=room)["people"][0].get("draw_label") is None, "draw labels not exposed in normal people list")
 call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[1]["id"])
 ok(call(players[0], "get_state", p_code=room)["draw"] is None, "starting a game round closes the draw")
 call(ADMIN, "admin_skip_round", p_code=room)
