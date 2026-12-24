@@ -289,6 +289,63 @@ kid = call(players[29], "get_state", p_code=room)["me"]["id"]
 call(ADMIN, "admin_kick", p_code=room, p_player=kid)
 ok(call(players[29], "get_state", p_code=room)["me"] is None, "kicked player is removed")
 ok(call(players[1], "leave_room", p_code=room)["ok"] and call(players[1], "get_state", p_code=room)["me"] is None, "player can leave")
+print("== server-side random question pick (no repeats)")
+r2 = call(ADMIN, "admin_create_room", p_max=29)["code"]
+seen = []
+for _ in range(20):
+    e = err(ADMIN, "admin_start_round", p_code=r2, p_game="most")
+    if e == "no_more_items": break
+    seen.append(call(ADMIN, "get_state", p_code=r2)["round"]["prompt"])
+nq = sql("select count(distinct lower(btrim(text))) from questions where enabled")[0][0]
+ok(len(seen) == nq and len(set(seen)) == len(seen), f"random pick played all {nq} distinct questions once, then no_more_items")
+call(ADMIN, "admin_start_mode_vote", p_code=r2)
+ok(err(ADMIN, "admin_finish_mode_vote", p_code=r2, p_force=True) == "no_more_items", "mode vote finish also refuses when questions run out")
+call(ADMIN, "admin_delete_room", p_code=r2)
+
+print("== lucky draw linked to people + phones")
+def ff(): sql("update draw_wins set show_at = now() - interval '1 second' where room_id = (select id from rooms where code = %s)", room)
+ok(err(players[0], "admin_start_draw", p_code=room) == "not_admin", "player cannot open the draw")
+ok(err(ADMIN, "draw_spin", p_code=room) == "draw_closed", "cannot spin before draw is opened")
+call(ADMIN, "admin_start_draw", p_code=room)
+st = call(players[0], "get_state", p_code=room)["draw"]
+ok(st is not None and st["last"] is None and st["turn_person_id"] is None and st["left"] == len(names), "draw opened: nobody drawn, host has first turn")
+ok(err(players[0], "draw_spin", p_code=room) == "not_your_turn", "a player cannot spin on the host's turn")
+call(ADMIN, "draw_spin", p_code=room)
+ok(err(ADMIN, "draw_spin", p_code=room) == "draw_busy", "cannot spin again while the reel is turning")
+pl = call(players[0], "get_state", p_code=room)["draw"]
+ad = call(ADMIN, "get_state", p_code=room)["draw"]
+ok("name" not in pl["last"] and "person_id" not in pl["last"] and pl["turn_person_id"] is None and pl["last"]["revealed"] is False, "players can't see the winner while spinning")
+ok(ad["last"]["name"] in names and isinstance(ad["last"]["extra_photos"], list) and ad["last"]["photo_path"], "host sees winner + photos to animate/preload")
+ff()
+w1 = ad["last"]["person_id"]; i1 = people.index(w1)
+pl = call(players[0], "get_state", p_code=room)["draw"]
+ok(pl["last"]["name"] == names[i1] and pl["turn_person_id"] == w1 and [x["name"] for x in pl["winners"]] == [names[i1]], "after reveal: everyone sees winner, it's now the winner's turn")
+if i1 == 1: call(players[1], "join_room", p_code=room, p_person_id=people[1])   # players[1] left the room earlier
+ok(call(players[i1], "get_state", p_code=room)["draw"]["my_turn"] is True, "winner's phone gets my_turn")
+other = (i1 + 2) % 28
+ok(err(players[other], "draw_spin", p_code=room) == "not_your_turn", "other players can't spin")
+ok(call(players[i1], "draw_spin", p_code=room)["ok"], "winner spins on their own phone")
+ff(); st = call(players[0], "get_state", p_code=room)["draw"]
+w2 = st["last"]["person_id"]
+ok(w2 != w1 and st["last"]["by_name"] is not None and st["left"] == len(names) - 2, "next winner is someone else, drawn by the player")
+ok(call(ADMIN, "draw_spin", p_code=room)["ok"], "host can always spin instead (e.g. winner not in the game)")
+ff()
+call(ADMIN, "admin_draw_reset", p_code=room, p_last_only=True)
+st = call(players[0], "get_state", p_code=room)["draw"]
+ok(len(st["winners"]) == 2 and st["turn_person_id"] == w2, "undo last draw: that person goes back in the pool, turn returns")
+for _ in range(len(names)):
+    if err(ADMIN, "draw_spin", p_code=room) == "draw_empty": break
+    ff()
+st = call(players[0], "get_state", p_code=room)["draw"]
+ok(len(st["winners"]) == len(names) and len({x["person_id"] for x in st["winners"]}) == len(names) and st["left"] == 0, "everyone drawn exactly once")
+ok(err(ADMIN, "draw_spin", p_code=room) == "draw_empty", "then draw_empty")
+ok(err(players[0], "admin_draw_reset", p_code=room) == "not_admin", "player cannot reset the draw")
+call(ADMIN, "admin_draw_reset", p_code=room)
+ok(call(players[0], "get_state", p_code=room)["draw"]["left"] == len(names), "reset: everyone back in the pool")
+call(ADMIN, "admin_start_round", p_code=room, p_game="most", p_item=qs[1]["id"])
+ok(call(players[0], "get_state", p_code=room)["draw"] is None, "starting a game round closes the draw")
+call(ADMIN, "admin_skip_round", p_code=room)
+
 call(ADMIN, "admin_set_phase", p_code=room, p_phase="ended")
 ok(err(players[30], "join_room", p_code=room, p_name="late") == "room_not_found", "ended room cannot be joined")
 ok(err(players[0], "admin_reopen_room", p_code=room) == "not_admin", "player cannot reopen a room")

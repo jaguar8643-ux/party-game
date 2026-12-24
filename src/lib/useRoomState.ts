@@ -93,6 +93,7 @@ export function useRoomState(code: string | undefined, opts: { host?: boolean; e
     const rv = r?.reveal
     if (rv?.kind === 'most') rv.tiers.forEach((t: any) => { if (t.status === 'countdown' && t.show_at) times.push(Date.parse(t.show_at)) })
     if (rv?.kind === 'shadow' && rv.status === 'countdown' && rv.show_at) times.push(Date.parse(rv.show_at))
+    if (state.draw?.last && !state.draw.last.revealed) times.push(Date.parse(state.draw.last.show_at))   // สุ่มรางวัล: วงล้อหยุด
     const now = Date.now() + offset.current
     const ids = times.filter((t) => t > now - 500).map((t) => setTimeout(() => void refresh(), Math.max(0, t - now) + 150))
     return () => ids.forEach(clearTimeout)

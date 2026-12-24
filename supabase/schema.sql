@@ -165,6 +165,18 @@ create table if not exists public.mode_votes (
   primary key (room_id, player_id)
 );
 alter table public.mode_votes    enable row level security;
+-- สุ่มจับรางวัล (ผูกกับรายชื่อแท็บบุคคล + ห้องเกม)
+alter table public.rooms add column if not exists draw_active boolean not null default false;
+create table if not exists public.draw_wins (
+  id         uuid primary key default gen_random_uuid(),
+  room_id    uuid not null references public.rooms(id) on delete cascade,
+  person_id  uuid not null references public.people(id) on delete cascade,
+  drawn_by   uuid references public.room_players(id) on delete set null,   -- null = Host กดสุ่ม
+  show_at    timestamptz not null,                                          -- ก่อนเวลานี้ผู้เล่นไม่เห็นว่าใครได้
+  created_at timestamptz not null default now()
+);
+create index if not exists draw_wins_room on public.draw_wins(room_id, created_at);
+alter table public.draw_wins     enable row level security;
 alter table public.room_signals  enable row level security;
 
 drop policy if exists "signals readable" on public.room_signals;
@@ -252,6 +264,7 @@ declare
   r public.rooms; me public.room_players; rd public.rounds;
   v_admin boolean := public.is_admin();
   v_round jsonb; v_reveal jsonb; v_tiers jsonb := '[]'::jsonb; t jsonb;
+  v_draw jsonb; dl record; v_turn uuid;
   steps int; n int; i int; place int; status text; show_at timestamptz; tease_at timestamptz; obj jsonb;
   v_my_vote uuid; v_my_choice int; v_custom boolean; res jsonb;
 begin
@@ -340,8 +353,35 @@ begin
 
   select * into me from public.room_players where id = me.id;  -- คะแนนล่าสุด
 
+  -- สุ่มจับรางวัล: ผู้เล่นเห็นชื่อคนที่โดนสุ่มหลังวงล้อหยุด (show_at) เท่านั้น ส่วน Host เห็นก่อนเพื่อหมุนวงล้อให้ตรง
+  if r.draw_active and r.phase = 'lobby' then
+    select w.*, p.name, p.photo_path, p.extra_photos into dl
+      from public.draw_wins w join public.people p on p.id = w.person_id
+     where w.room_id = r.id order by w.created_at desc limit 1;
+    v_turn := case when dl.id is not null and now() >= dl.show_at then dl.person_id end;   -- คนที่ได้ล่าสุด = คนกดสุ่มตาต่อไป
+    v_draw := jsonb_build_object(
+      'turn_person_id', v_turn,
+      'turn_name', (select name from public.people where id = v_turn),
+      'turn_online', exists (select 1 from public.room_players x where x.room_id = r.id and x.person_id = v_turn and x.last_seen > now() - interval '15 seconds'),
+      'my_turn', v_turn is not null and me.person_id is not null and me.person_id = v_turn,
+      'names', (select coalesce(jsonb_agg(p.name order by p.sort, p.name), '[]'::jsonb) from public.people p
+                 where p.active and not exists (select 1 from public.draw_wins w where w.room_id = r.id and w.person_id = p.id and w.show_at <= now())),
+      'left', (select count(*) from public.people p where p.active
+                 and not exists (select 1 from public.draw_wins w where w.room_id = r.id and w.person_id = p.id)),
+      'last', case when dl.id is null then null else jsonb_build_object(
+                'id', dl.id, 'show_at', dl.show_at, 'revealed', now() >= dl.show_at,
+                'by_host', dl.drawn_by is null,
+                'by_name', (select display_name from public.room_players where id = dl.drawn_by))
+              || case when now() >= dl.show_at or v_admin then jsonb_build_object(
+                'person_id', dl.person_id, 'name', dl.name, 'photo_path', dl.photo_path, 'extra_photos', coalesce(dl.extra_photos, '[]'::jsonb))
+                 else '{}'::jsonb end end,
+      'winners', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', p.name, 'person_id', p.id) order by w.created_at), '[]'::jsonb)
+                    from public.draw_wins w join public.people p on p.id = w.person_id where w.room_id = r.id and w.show_at <= now()));
+  end if;
+
   res := jsonb_build_object(
     'server_now', now(),
+    'draw', v_draw,
     'room', jsonb_build_object('id', r.id, 'code', r.code, 'phase', r.phase, 'max_players', r.max_players),
     'me', case when me.id is null then null else jsonb_build_object(
             'id', me.id, 'name', me.display_name, 'person_id', me.person_id, 'score', me.score,
@@ -527,17 +567,35 @@ end $$;
 
 drop function if exists public.admin_start_round(text, text, uuid);
 -- p_elim = true: เกม 1 แบบตัดคนชนะ
-create or replace function public.admin_start_round(p_code text, p_game text, p_item uuid, p_elim boolean default false) returns jsonb
+create or replace function public.admin_start_round(p_code text, p_game text, p_item uuid default null, p_elim boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r public.rooms; rd public.rounds; q public.questions; s record;
+declare r public.rooms; rd public.rounds; q public.questions; s record; v_item uuid := p_item;
 begin
   perform public._require_admin();
   r := public._find_room(p_code, true);
+  perform 1 from public.rooms where id = r.id for update;   -- กดรัวๆ ก็ไม่สุ่มได้ข้อซ้ำ
   -- ถ้ามีรอบที่ยังโหวตค้างอยู่ ให้ถือว่าข้าม
   update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
    where id = r.current_round_id and closed_at is null;
+  -- ไม่ระบุข้อ → เซิร์ฟเวอร์สุ่มข้อที่ยังไม่เคยเล่นในห้องนี้ (เทียบทั้ง id และข้อความ กันคำถามซ้ำที่พิมพ์ไว้สองที่)
+  if v_item is null and p_game = 'most' then
+    select qq.id into v_item from public.questions qq
+     where qq.enabled
+       and not exists (select 1 from public.rounds x where x.room_id = r.id and x.game = 'most'
+                        and (x.question_id = qq.id or lower(btrim(x.prompt)) = lower(btrim(qq.text))))
+     order by random() limit 1;
+    if v_item is null then raise exception 'no_more_items'; end if;
+  elsif v_item is null and p_game = 'shadow' then
+    select sr.id into v_item from public.shadow_rounds sr
+     where sr.enabled and sr.shadow_path is not null
+       and (case when jsonb_array_length(sr.choices) >= 2 then sr.correct >= 0 and sr.correct < jsonb_array_length(sr.choices)
+                 else sr.person_id is not null end)
+       and not exists (select 1 from public.rounds x where x.room_id = r.id and x.shadow_round_id = sr.id)
+     order by random() limit 1;
+    if v_item is null then raise exception 'no_more_items'; end if;
+  end if;
   if p_game = 'most' then
-    select * into q from public.questions where id = p_item;
+    select * into q from public.questions where id = v_item;
     if q.id is null then raise exception 'question_not_found'; end if;
     insert into public.rounds (room_id, game, question_id, prompt, time_limit, deadline, elim, excluded)
     values (r.id, 'most', q.id, q.text, q.time_limit, now() + make_interval(secs => q.time_limit),
@@ -546,7 +604,7 @@ begin
   elsif p_game = 'shadow' then
     select sr.*, p.name as p_name, p.shadow_path as p_shadow, p.photo_path as p_photo, p.voice_path as p_voice,
            p.extra_photos as p_extras into s
-      from public.shadow_rounds sr left join public.people p on p.id = sr.person_id where sr.id = p_item;
+      from public.shadow_rounds sr left join public.people p on p.id = sr.person_id where sr.id = v_item;
     if s.id is null then raise exception 'shadow_not_found'; end if;
     if s.shadow_path is null then raise exception 'shadow_image_missing'; end if;
     if jsonb_array_length(s.choices) >= 2 then                         -- โจทย์แบบตัวเลือก
@@ -568,7 +626,7 @@ begin
   else
     raise exception 'invalid_game';
   end if;
-  update public.rooms set phase = 'voting', current_round_id = rd.id, mode_vote_until = null, mode_vote_item = null where id = r.id;
+  update public.rooms set phase = 'voting', current_round_id = rd.id, mode_vote_until = null, mode_vote_item = null, draw_active = false where id = r.id;
   perform public._bump(r.id);
   return jsonb_build_object('ok', true, 'round_id', rd.id);
 end $$;
@@ -653,7 +711,7 @@ begin
   r := public._find_room(p_code, true);
   update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
    where id = r.current_round_id and closed_at is null;
-  update public.rooms set phase = p_phase, current_round_id = null, mode_vote_until = null, mode_vote_item = null where id = r.id;
+  update public.rooms set phase = p_phase, current_round_id = null, mode_vote_until = null, mode_vote_item = null, draw_active = false where id = r.id;
   perform public._bump(r.id);
   return jsonb_build_object('ok', true);
 end $$;
@@ -880,7 +938,7 @@ begin
   update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
    where id = r.current_round_id and closed_at is null;
   delete from public.mode_votes where room_id = r.id;
-  update public.rooms set phase = 'lobby', current_round_id = null,
+  update public.rooms set phase = 'lobby', current_round_id = null, draw_active = false,
          mode_vote_until = now() + make_interval(secs => greatest(5, least(coalesce(p_seconds, 15), 60))),
          mode_vote_item = p_item
    where id = r.id;
@@ -904,8 +962,7 @@ begin
   elsif v_n > v_e then v_elim := false;
   else raise exception 'mode_tie';
   end if;
-  v_item := coalesce(r.mode_vote_item, p_item);
-  if v_item is null then raise exception 'question_not_found'; end if;
+  v_item := coalesce(r.mode_vote_item, p_item);       -- ว่าง = ให้ admin_start_round สุ่มข้อที่ยังไม่เล่น
   perform public.admin_start_round(p_code, 'most', v_item, v_elim);
   return jsonb_build_object('ok', true, 'elim', v_elim, 'normal', v_n, 'elim_votes', v_e);
 end $$;
@@ -918,6 +975,74 @@ begin
   r := public._find_room(p_code, true);
   update public.rooms set mode_vote_until = null, mode_vote_item = null where id = r.id;
   delete from public.mode_votes where room_id = r.id;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ===== สุ่มจับรางวัล =====
+create or replace function public.admin_start_draw(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  update public.rounds set closed_at = now(), results = '{"skipped": true}'::jsonb
+   where id = r.current_round_id and closed_at is null;
+  update public.rooms set phase = 'lobby', current_round_id = null, mode_vote_until = null, mode_vote_item = null, draw_active = true
+   where id = r.id;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_stop_draw(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  update public.rooms set draw_active = false where id = r.id;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ล้างผู้โชคดีทั้งหมด (ทุกคนกลับมาลุ้นได้) หรือเอาคนล่าสุดออก (p_last_only) เช่น คนนั้นไม่อยู่
+create or replace function public.admin_draw_reset(p_code text, p_last_only boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms;
+begin
+  perform public._require_admin();
+  r := public._find_room(p_code, true);
+  if p_last_only then
+    delete from public.draw_wins where id = (select id from public.draw_wins where room_id = r.id order by created_at desc limit 1);
+  else
+    delete from public.draw_wins where room_id = r.id;
+  end if;
+  perform public._bump(r.id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- กดสุ่ม: Host กดได้เสมอ / ผู้เล่นกดได้เฉพาะคนที่โดนสุ่มได้ล่าสุด (ตาของเขา)
+-- เซิร์ฟเวอร์เป็นคนสุ่ม มือถือโกงผลไม่ได้ และเปิดเผยชื่อหลังวงล้อหมุนจบ 7 วินาที
+create or replace function public.draw_spin(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.rooms; me public.room_players; last public.draw_wins; v_p uuid; v_admin boolean := public.is_admin();
+begin
+  r := public._find_room(p_code);
+  select * into r from public.rooms where id = r.id for update;   -- กันกดพร้อมกันหลายเครื่อง
+  if not r.draw_active or r.phase <> 'lobby' then raise exception 'draw_closed'; end if;
+  select * into last from public.draw_wins where room_id = r.id order by created_at desc limit 1;
+  if last.id is not null and now() < last.show_at then raise exception 'draw_busy'; end if;
+  select * into me from public.room_players where room_id = r.id and user_id = auth.uid();
+  if not v_admin then
+    if me.id is null then raise exception 'not_joined'; end if;
+    if last.id is null or me.person_id is distinct from last.person_id then raise exception 'not_your_turn'; end if;
+  end if;
+  select p.id into v_p from public.people p
+   where p.active and not exists (select 1 from public.draw_wins w where w.room_id = r.id and w.person_id = p.id)
+   order by random() limit 1;
+  if v_p is null then raise exception 'draw_empty'; end if;
+  insert into public.draw_wins (room_id, person_id, drawn_by, show_at)
+  values (r.id, v_p, case when v_admin then null else me.id end, now() + interval '7 seconds');
   perform public._bump(r.id);
   return jsonb_build_object('ok', true);
 end $$;

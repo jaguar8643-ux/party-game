@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import {
-  ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trash2, Trophy, UserX, Users, Vote,
-} from 'lucide-react'
+import { ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw, SkipForward, Square, Trash2, Trophy, UserX, Users, Vote, Gift, Undo2, X } from 'lucide-react'
 import { errMsg, rpc } from '../lib/api'
 import { nextRevealLabel, revealFinished } from '../lib/reveal'
 
@@ -41,15 +39,19 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
   }, [state, content.questions, content.shadows])
 
   const startNext = useCallback(async (game: 'most' | 'shadow', elim = false) => {
-    const fresh = await content.reload().catch(() => undefined)   // ใช้รายการล่าสุดเสมอ (เผื่อเพิ่งเปิด/ปิดคำถามในหลังบ้าน)
-    const item = nextItem(game, fresh)
-    if (!item) {
-      // โจทย์เงาหมดแล้ว → ไปหน้าสรุปคะแนนเลย ไม่ต้องรอเพิ่มเงา
-      if (game === 'shadow' && state?.round?.game === 'shadow') { await run('admin_set_phase', { p_phase: 'leaderboard' }); return }
-      onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'ยังไม่มีโจทย์เงา หรือเล่นครบแล้ว'); return
-    }
-    await run('admin_start_round', { p_game: game, p_item: item.id, p_elim: game === 'most' && elim })
-  }, [content, nextItem, run, onError, state])
+    // ให้เซิร์ฟเวอร์สุ่มข้อที่ยังไม่เคยเล่นในห้องนี้ → ไม่ซ้ำแน่นอน แม้กดรัวหรือเปิดหลายจอ
+    setBusy(true)
+    try {
+      await rpc('admin_start_round', { p_code: code, p_game: game, p_elim: game === 'most' && elim })
+      await refresh()
+    } catch (e) {
+      if (String((e as any)?.message ?? '').includes('no_more_items')) {
+        // โจทย์เงาหมดแล้ว → ไปหน้าสรุปคะแนนเลย ไม่ต้องรอเพิ่มเงา
+        if (game === 'shadow' && state?.round?.game === 'shadow') { await run('admin_set_phase', { p_phase: 'leaderboard' }); return }
+        onError(game === 'most' ? 'เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)' : 'ยังไม่มีโจทย์เงา หรือเล่นครบแล้ว')
+      } else onError(errMsg(e))
+    } finally { setBusy(false) }
+  }, [code, refresh, run, onError, state])
 
   // ปิดโหวตเลือกโหมด แล้วเริ่มเกม 1 ตามเสียงข้างมาก (เสมอ → tie=true ให้ Host เลือกเอง)
   const [tie, setTie] = useState(false)
@@ -58,26 +60,25 @@ export function useHostActions(state: any, code: string, refresh: () => Promise<
   const finishMode = useCallback(async (force?: boolean) => {
     setBusy(true)
     try {
-      let item: string | undefined = state?.mode_vote?.item ?? undefined
-      if (!item) {
-        const fresh = await content.reload().catch(() => undefined)
-        item = nextItem('most', fresh)?.id
-        if (!item) { onError('เล่นคำถามครบทุกข้อแล้ว (เลือกเล่นซ้ำจากรายการได้)'); return }
-      }
-      await rpc('admin_finish_mode_vote', { p_code: code, p_item: item, ...(force == null ? {} : { p_force: force }) })
+      // ไม่ส่งข้อ → เซิร์ฟเวอร์สุ่มข้อที่ยังไม่เล่นให้ (ถ้าแอดมินเลือกข้อไว้ก็ใช้ข้อนั้น)
+      await rpc('admin_finish_mode_vote', { p_code: code, ...(force == null ? {} : { p_force: force }) })
       setTie(false)
       await refresh()
     } catch (e) {
       if (String((e as any)?.message ?? '').includes('mode_tie')) setTie(true)
       else onError(errMsg(e))
     } finally { setBusy(false) }
-  }, [state, content, nextItem, code, refresh, onError])
+  }, [code, refresh, onError])
 
   const phase = state?.room?.phase
   const round = state?.round
   const rv = round?.reveal
   let primary: { label: string; act: () => void } | null = null
-  if (phase === 'lobby' && state?.mode_vote) primary = tie ? null : { label: 'ปิดโหวต เริ่มเกม 1', act: () => void finishMode() }
+  const draw = state?.draw
+  const drawSpinning = !!draw?.last && Date.now() < Date.parse(draw.last.show_at) + 300
+  if (phase === 'lobby' && draw) primary = drawSpinning || draw.left === 0 ? null
+    : { label: !draw.last ? 'สุ่มคนแรก' : draw.turn_name ? `สุ่มแทน ${draw.turn_name}` : 'สุ่มต่อ', act: () => void run('draw_spin') }
+  else if (phase === 'lobby' && state?.mode_vote) primary = tie ? null : { label: 'ปิดโหวต เริ่มเกม 1', act: () => void finishMode() }
   else if (phase === 'ended') primary = { label: 'เปิดห้องเล่นต่อ', act: () => run('admin_reopen_room', { p_reset_scores: false }) }
   else if (phase === 'voting') primary = { label: 'ปิดโหวต', act: () => run('admin_close_round') }
   else if (phase === 'closed' || phase === 'revealing') {
@@ -123,9 +124,15 @@ export function ControlPanel({ state, code, actions, showAnswers = false, collap
           </>}
           <button disabled={busy} onClick={() => run('admin_cancel_mode_vote')} className={b}>ยกเลิกโหวตโหมด</button>
         </>}
-        {!modeVote && (phase === 'lobby' || phase === 'leaderboard') && <>
+        {state.draw && <>
+          <button disabled={busy || !state.draw.last} onClick={() => confirmRun('เอาคนที่สุ่มได้ล่าสุดออก (เช่น ไม่อยู่) แล้วคืนชื่อกลับไปลุ้น?', 'admin_draw_reset', { p_last_only: true })} className={b}><Undo2 size={16} /> เอาคนล่าสุดออก</button>
+          <button disabled={busy || !state.draw.winners.length} onClick={() => confirmRun('ล้างผู้โชคดีทั้งหมด? ทุกคนกลับมาลุ้นใหม่', 'admin_draw_reset')} className={b}><RotateCcw size={16} /> ล้างผู้โชคดี</button>
+          <button disabled={busy} onClick={() => run('admin_stop_draw')} className={b}><X size={16} /> ปิดสุ่มรางวัล</button>
+        </>}
+        {!modeVote && !state.draw && (phase === 'lobby' || phase === 'leaderboard') && <>
           <button disabled={busy} onClick={() => run('admin_start_mode_vote')} className={`${b} btn-sun`}><Play size={16} /> เกม 1: Who is the most?</button>
           <button disabled={busy} onClick={() => startNext('shadow')} className={`${b} btn-sky`}><Play size={16} /> เกม 2: Who is this shadow?</button>
+          <button disabled={busy} onClick={() => run('admin_start_draw')} className={`${b} btn-bubble`}><Gift size={16} /> สุ่มจับรางวัล</button>
         </>}
         {phase === 'ended' && <button disabled={busy} onClick={() => confirmRun('เปิดห้องใหม่และรีเซ็ตคะแนนทุกคนเป็น 0?', 'admin_reopen_room', { p_reset_scores: true })} className={b}><RotateCcw size={16} /> เล่นใหม่ (รีเซ็ตคะแนน)</button>}
         {phase === 'voting' && <button disabled={busy} onClick={() => confirmRun('ข้ามคำถามนี้? (ไม่นับผล)', 'admin_skip_round')} className={b}><SkipForward size={16} /> ข้ามคำถาม</button>}

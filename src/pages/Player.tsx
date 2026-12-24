@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Check, Clock, LogOut, Search, X } from 'lucide-react'
+import { Check, Clock, Dices, LogOut, Search, X } from 'lucide-react'
 import { ensurePlayerSession } from '../lib/supabase'
 import { errMsg, rpc, setReauthHandler } from '../lib/api'
 import { useRoomState, useTicker } from '../lib/useRoomState'
@@ -137,6 +137,7 @@ function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () =
 function inGame(state: any, code: string, refresh: () => Promise<void>, t: number, onError: (m: string) => void): { bg: Bg; node: React.ReactNode } {
   const { room, round, me } = state
   if (room.phase === 'leaderboard') return { bg: 'cream', node: <Leader state={state} /> }
+  if (room.phase === 'lobby' && state.draw) return { bg: 'hot', node: <DrawPhone state={state} code={code} t={t} refresh={refresh} onError={onError} /> }
   if (room.phase === 'lobby' && state.mode_vote) return { bg: 'bubble', node: <ModeVoteScreen state={state} code={code} t={t} refresh={refresh} onError={onError} /> }
   if (room.phase === 'lobby' || !round) return { bg: 'sky', node: <Lobby state={state} code={code} refresh={refresh} onError={onError} /> }
 
@@ -376,6 +377,47 @@ function shadowReveal(state: any, t: number): { bg: Bg; node: React.ReactNode } 
     return { bg: 'night', node: <Center>{shadowImg('shake')}<div key={s} className="shout shout-sun text-8xl count-zoom">{s > 0 ? s : '!'}</div></Center> }
   }
   return { bg: rv.my_correct ? 'lime' : rv.my_correct === false ? 'hot' : 'cream', node: <ShadowResult state={state} /> }
+}
+
+/* ------------------------------------------------------------------ สุ่มจับรางวัล */
+function DrawPhone({ state, code, t, refresh, onError }: any) {
+  const d = state.draw, last = d.last
+  const [busy, setBusy] = useState(false)
+  const spinning = !!last && (t < Date.parse(last.show_at) || !last.revealed)
+  const iWon = !!last?.revealed && last.person_id && last.person_id === state.me?.person_id
+  const spin = async () => {
+    setBusy(true)
+    try { await rpc('draw_spin', { p_code: code }); vibrate([60, 40, 60, 40, 120]) } catch (e) { onError(errMsg(e)) }
+    setBusy(false); await refresh()
+  }
+  if (spinning) return (
+    <Center>
+      <Dices size={84} className="jelly" />
+      <h2 className="shout text-5xl">กำลังสุ่ม…</h2>
+      <p className="font-bold text-lg">{last.by_host ? 'Host กดสุ่ม' : `${last.by_name} กดสุ่ม`} · ดูจอใหญ่เลย!</p>
+    </Center>
+  )
+  const photo = last?.photo_path ? mediaUrl(last.photo_path) : null
+  return (
+    <Center className="gap-4">
+      <span className="tag text-lg" style={{ background: '#ffd23f', color: '#111' }}>สุ่มจับรางวัล</span>
+      {last && (
+        <div className="card px-5 py-4 flex flex-col items-center gap-3 w-full max-w-sm">
+          <div className="font-bold opacity-70">{iWon ? 'ยินดีด้วย! นายได้ของขวัญ' : 'ผู้โชคดีล่าสุด'}</div>
+          {photo && <img src={photo} alt="" className="block max-h-[30vh] max-w-full object-contain border-4 border-black rounded-2xl bg-white" />}
+          <div className="shout shout-sun text-4xl stamp">{last.name}</div>
+        </div>
+      )}
+      {d.left === 0 ? <p className="font-bold text-lg">สุ่มครบทุกคนแล้ว!</p>
+        : d.my_turn ? (
+          <button disabled={busy} onClick={spin} className="btn btn-sun w-full max-w-sm py-8 flex-col gap-1 jelly" style={{ borderWidth: 5, boxShadow: '8px 8px 0 #111' }}>
+            <span className="text-4xl font-black">ถึงตานายแล้ว!</span>
+            <span className="text-2xl font-black">กดสุ่มคนต่อไป</span>
+          </button>
+        ) : <p className="font-bold text-lg">{last ? `รอ ${d.turn_name} กดสุ่มคนต่อไป…` : 'รอ Host สุ่มคนแรก…'}</p>}
+      <p className="text-sm font-semibold opacity-70">ได้ไปแล้ว {d.winners.length} คน · เหลือลุ้น {d.left} คน</p>
+    </Center>
+  )
 }
 
 function ShadowResult({ state }: any) {

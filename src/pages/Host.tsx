@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, Dices, LayoutDashboard, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
+import { Check, LayoutDashboard, Maximize, Settings2, Trash2, Volume2, X } from 'lucide-react'
 import { AdminGate } from '../components/AdminGate'
 import { ControlPanel, useHostActions } from '../components/ControlPanel'
+import { DrawStage } from '../components/DrawStage'
 import {
   Avatar, ConnBanner, Marquee, PLACE_STYLE, PhotoCycle, PhotoScatter, PlaceBadge, Screen, Spinner, Sticker, StickerProvider, TimerRing, Toast, celebrate, tilt, type Bg,
 } from '../components/ui'
@@ -35,8 +36,7 @@ function RoomPicker() {
       <div className="flex-1 p-6 grid place-items-center">
         <div className="w-full max-w-xl space-y-6">
           <h1 className="shout text-6xl text-center stamp" style={{ ['--r' as any]: '-2deg' }}>จอหลัก</h1>
-          <div className="flex justify-center gap-2 flex-wrap"><Link to="/admin" className="btn px-4 py-2"><LayoutDashboard size={18} /> กลับหน้าหลังบ้าน</Link>
-            <Link to="/draw" className="btn btn-hot px-4 py-2"><Dices size={18} /> สุ่มชื่อจับรางวัล</Link></div>
+          <div className="text-center"><Link to="/admin" className="btn px-4 py-2"><LayoutDashboard size={18} /> กลับหน้าหลังบ้าน</Link></div>
           <div className="card p-5 space-y-3">
             <div className="font-extrabold text-lg">สร้างห้องใหม่</div>
             <div className="flex gap-2 items-center">
@@ -259,6 +259,7 @@ function stage(state: any, code: string, t: number, kick: (p: any) => void): { b
   const { room, round } = state
   if (room.phase === 'ended') return { bg: 'cream', node: <Leaderboard state={state} ended />, marquee: 'จบเกมแล้ว  ขอบคุณทุกคน' }
   if (room.phase === 'leaderboard') return { bg: 'lime', node: <Leaderboard state={state} />, marquee: 'ตารางคะแนน  LEADERBOARD' }
+  if (room.phase === 'lobby' && state.draw) return { bg: 'hot', node: <DrawStage state={state} t={t} />, marquee: 'สุ่มจับรางวัล  LUCKY DRAW  ใครจะได้ของขวัญ' }
   if (room.phase === 'lobby' && state.mode_vote) return { bg: 'bubble', node: <ModeVote state={state} t={t} />, marquee: 'เกม 1 จะเล่นแบบไหน  โหวตบนมือถือเลย' }
   if (room.phase === 'lobby' || !round) return { bg: 'sun', node: <Lobby state={state} code={code} kick={kick} />, marquee: `สแกน QR เข้าเกม  รหัสห้อง ${code}  PARTY GAME` }
   if (room.phase === 'voting') return { bg: round.game === 'shadow' ? 'sky' : 'hot', node: <Voting state={state} t={t} />, marquee: round.game === 'shadow' ? 'WHO IS THIS SHADOW?  เงานี้คือใคร' : 'WHO IS THE MOST?  โหวตเลย' }
