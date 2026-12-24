@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Gift, Smartphone } from 'lucide-react'
-import { PhotoCycle, PhotoScatter, celebrate } from './ui'
+import { celebrate, tilt } from './ui'
 import { mediaUrl } from '../lib/media'
 import { ensureImage } from '../lib/preload'
 import { sound } from '../lib/sound'
@@ -80,18 +80,13 @@ function Winner({ state, photos }: { state: any; photos: string[] }) {
   const color = COLORS[(last.name?.length ?? 0) % COLORS.length]
   return (
     <div className="h-full flex flex-col items-center justify-center gap-3 relative z-10 py-4 px-6 min-h-0">
-      {/* รูปทุกรูปที่มี แปะกระจายรอบจอ */}
-      <PhotoScatter urls={photos.slice(1)} seed={last.id} />
       <div className="tag text-4xl stamp shrink-0" style={{ background: '#ffd23f', color: '#111' }}>ยินดีด้วย!</div>
-      {photos.length > 0 && (
-        <div className="unshadow flex-1 min-h-0 w-[44vw] relative z-10">
-          <PhotoCycle name={last.name} urls={photos} size="40vh" ms={1600} fit={{ w: '100%', h: '100%' }}
-            style={{ borderWidth: 6, boxShadow: '12px 12px 0 #111', borderRadius: 24 }} />
-        </div>
-      )}
+      {/* ทุกรูปที่มีขึ้นพร้อมกัน เรียงเป็นแถวแบบโพลารอยด์ ไม่ซ้อนกัน */}
+      {photos.length > 0 && <div className="flex-1 min-h-0 w-full relative z-10"><PolaroidRow urls={photos} seed={last.id} /></div>}
       <div className="card px-12 py-4 stamp shrink-0 relative z-10" style={{ background: color, borderWidth: 6, boxShadow: '12px 12px 0 #111', ['--r' as any]: '-2deg', animationDelay: '.15s' }}>
         <div className="font-black italic text-center leading-tight" style={{ fontSize: photos.length ? 'min(6vw, 10vh)' : 'min(11vw, 18vh)', color: '#111' }}>{last.name}</div>
       </div>
+      <div className="text-lg font-bold shrink-0 relative z-10 opacity-80">ตัดชื่อ {last.name} ออกจากวงล้อแล้ว ไม่โดนซ้ำ</div>
       <div className="chip text-2xl pop-in shrink-0 relative z-10" style={{ animationDelay: '.9s' }}>
         {d.left === 0 ? 'สุ่มครบทุกคนแล้ว!'
           : d.turn_online ? <><Smartphone size={24} /> ตาของ {d.turn_name} กดสุ่มต่อบนมือถือเลย!</>
@@ -162,6 +157,23 @@ function Reel({ names, winner, lastId, showAt, off }: { names: string[]; winner?
       </div>
       <div className="absolute -left-10 top-1/2 -translate-y-1/2 text-7xl font-black" style={{ color: '#ffd23f', WebkitTextStroke: '4px #111' }}>▶</div>
       <div className="absolute -right-10 top-1/2 -translate-y-1/2 text-7xl font-black" style={{ color: '#ffd23f', WebkitTextStroke: '4px #111' }}>◀</div>
+    </div>
+  )
+}
+
+/** รูปทั้งหมดขึ้นพร้อมกันเป็นแถวโพลารอยด์ (มีกี่รูปก็ขึ้นเท่านั้น) ไม่ซ้อนกัน */
+function PolaroidRow({ urls, seed }: { urls: string[]; seed: string }) {
+  const n = urls.length
+  return (
+    <div className="h-full w-full flex items-center justify-center px-[3vw]" style={{ gap: n > 4 ? '2vw' : '3vw' }}>
+      {urls.map((u, i) => (
+        <div key={u + i} className="h-full min-w-0 flex items-center justify-center" style={{ flex: '1 1 0', maxWidth: n === 1 ? '46vw' : n === 2 ? '38vw' : undefined }}>
+          <img src={u} alt="" draggable={false} className="slap block bg-white"
+            style={{ maxWidth: '100%', maxHeight: '94%', width: 'auto', height: 'auto', objectFit: 'contain', boxSizing: 'border-box',
+              border: '10px solid #fff', borderBottomWidth: 34, outline: '3px solid #111', boxShadow: '10px 10px 0 #111',
+              ['--r' as any]: tilt(seed + i, 5), transform: `rotate(${tilt(seed + i, 5)})`, animationDelay: `${0.15 + i * 0.18}s` }} />
+        </div>
+      ))}
     </div>
   )
 }

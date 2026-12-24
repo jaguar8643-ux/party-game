@@ -2,11 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { errMsg, rpc } from '../lib/api'
 import { mediaUrl, removeMedia, uploadMedia } from '../lib/media'
 import { Plus, Shuffle, Trash2, X } from 'lucide-react'
-import { SOUND_KEYS, sound, soundPaths, type SoundValue } from '../lib/sound'
+import { REVEAL_KEYS, SOUND_KEYS, revealPaths, sound, soundPaths, type SoundValue } from '../lib/sound'
 import { Spinner } from '../components/ui'
 
-/** เสียงตอนเปิดรูป: แนะนำให้ใส่หลายไฟล์ จะได้ไม่ซ้ำจนน่าเบื่อ */
-const REVEAL_KEYS = new Set(['reveal3', 'reveal2', 'reveal1', 'shadow_reveal'])
 
 export default function SoundsTab({ notify }: { notify: (m: string) => void }) {
   const [sounds, setSounds] = useState<Record<string, SoundValue> | null>(null)
@@ -16,7 +14,9 @@ export default function SoundsTab({ notify }: { notify: (m: string) => void }) {
   // อ่านค่าล่าสุดจากฐานข้อมูลก่อนบันทึก กันเขียนทับการแก้ของอีกแถว
   const saveKey = async (key: string, paths: string[]) => {
     const cur = (await rpc('admin_get_settings')).sounds || {}
-    const next = { ...cur, [key]: paths.length ? paths : null }
+    const next: Record<string, SoundValue> = { ...cur, [key]: paths.length ? paths : null }
+    // ช่องเปิดรูปรวมเป็นช่องเดียว → ล้างช่องเก่าที่แยกตามอันดับทิ้ง (ไฟล์ย้ายมาอยู่ในช่องรวมแล้ว)
+    if (key === 'reveal') for (const k of REVEAL_KEYS) next[k] = null
     await rpc('admin_save_settings', { p: { sounds: next } })
     setSounds(next)
   }
@@ -26,7 +26,7 @@ export default function SoundsTab({ notify }: { notify: (m: string) => void }) {
         ทุกเสียงมี "เสียงเริ่มต้น" ที่สังเคราะห์ให้แล้ว ใช้ได้ทันที • อัปโหลด MP3/WAV เพื่อแทนที่ (ไม่เกิน 10MB ต่อไฟล์) •
         <b> ใส่ได้หลายไฟล์ต่อเสียง ระบบจะสุ่มเล่นทีละไฟล์ไม่ซ้ำกับครั้งก่อน</b> • เสียงประจำตัวแต่ละคนตั้งในแท็บ "บุคคล"
       </div>
-      {SOUND_KEYS.map((k) => <SoundRow key={k.key} k={k} paths={soundPaths(sounds[k.key])} notify={notify} onSave={(p) => saveKey(k.key, p)} />)}
+      {SOUND_KEYS.map((k) => <SoundRow key={k.key} k={k} paths={k.key === 'reveal' ? revealPaths(sounds) : soundPaths(sounds[k.key])} notify={notify} onSave={(p) => saveKey(k.key, p)} />)}
     </div>
   )
 }
@@ -38,7 +38,7 @@ function SoundRow({ k, paths, onSave, notify }: {
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
-  const reveal = REVEAL_KEYS.has(k.key)
+  const reveal = k.key === 'reveal'
 
   const stopAll = () => { audio.current?.pause(); sound.stop(k.key) }
   const playDefault = () => {

@@ -10,16 +10,22 @@ export const SOUND_KEYS: { key: string; label: string; loop?: boolean }[] = [
   { key: 'start', label: 'เริ่มคำถามใหม่' },
   { key: 'tick', label: 'ติ๊ก 5 วินาทีสุดท้าย' },
   { key: 'timeup', label: 'หมดเวลา / ปิดโหวต' },
+  { key: 'reveal', label: 'เสียงตอนเปิดรูป (ใช้ทุกจังหวะที่รูปขึ้น: เกม 1 ทุกอันดับ, เกมเงา, สุ่มรางวัล)' },
   { key: 'drum3', label: 'อันดับ 3 — เสียงลุ้นก่อนเปิด', loop: true },
-  { key: 'reveal3', label: 'อันดับ 3 — ตอนเปิดเผยรูป' },
   { key: 'drum2', label: 'อันดับ 2 — เสียงลุ้นก่อนเปิด', loop: true },
-  { key: 'reveal2', label: 'อันดับ 2 — ตอนเปิดเผยรูป' },
-  { key: 'drum1', label: 'อันดับ 1 — เสียงลุ้นก่อนเปิด', loop: true },
+  { key: 'drum1', label: 'อันดับ 1 / สุ่มรางวัล — เสียงลุ้นก่อนเปิด', loop: true },
   { key: 'countdown', label: 'อันดับ 1 — นับถอยหลัง 3-2-1 (ต่อวินาที)' },
-  { key: 'reveal1', label: 'อันดับ 1 — ตอนเปิดเผยรูป' },
   { key: 'shadow_drum', label: 'เกมเงา — เสียงลุ้นก่อนเฉลย', loop: true },
-  { key: 'shadow_reveal', label: 'เกมเงา — ตอนเฉลยรูปจริง' },
 ]
+
+/** จังหวะเปิดรูปทุกแบบ ใช้ไฟล์จากช่อง "reveal" ช่องเดียว (แบบเก่าที่แยกช่องก็ยังนับรวม) */
+export const REVEAL_KEYS = ['reveal3', 'reveal2', 'reveal1', 'shadow_reveal']
+/** รวมไฟล์เสียงเปิดรูปทุกช่อง (ช่องใหม่ + ช่องเก่า) เป็นรายการเดียว ไม่ซ้ำ */
+export function revealPaths(map: Record<string, SoundValue> | null | undefined): string[] {
+  const out: string[] = []
+  for (const k of ['reveal', ...REVEAL_KEYS]) for (const p of soundPaths(map?.[k])) if (!out.includes(p)) out.push(p)
+  return out
+}
 
 type Stopper = () => void
 
@@ -83,15 +89,19 @@ class SoundManager {
   setCustom(map: Record<string, SoundValue> | null | undefined) {
     const next: Record<string, string[]> = {}
     for (const [k, v] of Object.entries(map || {})) {
+      if (k === 'reveal' || REVEAL_KEYS.includes(k)) continue
       const urls = soundPaths(v).map((p) => mediaUrl(p)).filter(Boolean) as string[]
       if (urls.length) next[k] = urls
     }
+    const rv = revealPaths(map).map((p) => mediaUrl(p)).filter(Boolean) as string[]
+    if (rv.length) next.reveal = rv
     this.custom = next
     this.preload(Object.values(next).flat())
   }
 
   /** สุ่มไฟล์ของ key นี้ (ไม่ซ้ำกับครั้งก่อน ถ้ามีมากกว่า 1 ไฟล์) */
   private pick(key: string): string | undefined {
+    if (REVEAL_KEYS.includes(key)) key = 'reveal'      // เปิดรูปทุกจังหวะสุ่มจากกองเดียวกัน
     const list = this.custom[key]
     if (!list?.length) return undefined
     const pool = list.length > 1 ? list.filter((u) => u !== this.lastPick[key]) : list
@@ -245,6 +255,7 @@ function synth(key: string, ctx: AudioContext, out: AudioNode, _loop: boolean): 
     case 'shadow_drum': return drumroll(ctx, out, 2, true)
     case 'reveal3': return fanfare(ctx, out, 3)
     case 'reveal2': return fanfare(ctx, out, 2)
+    case 'reveal':
     case 'reveal1': return fanfare(ctx, out, 1)
     case 'shadow_reveal': {
       ;[1, 1.5, 2, 2.5, 3, 4].forEach((m, i) => tone(ctx, out, 523 * m, t + i * 0.05, 0.6, 'sine', 0.12))
